@@ -17,7 +17,7 @@
 
 #### 开发
 
-使用 Node.js 26.x 和 pnpm 12.28.0。
+使用 Node.js 26.x 和 pnpm 12.31.0。
 
 ```
 pnpm install --frozen-lockfile
