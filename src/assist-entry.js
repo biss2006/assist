@@ -1,5 +1,4 @@
-import Assist from './assist.js';
-import config from './config.json';
+import Assist from './assist.js'
 
-const AssistEntry = new Assist(config)
-export default AssistEntry;
+const instance = new Assist(window.AssistOptions)
+export default instance

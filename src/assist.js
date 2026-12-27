@@ -1,44 +1,250 @@
-import  './modules/hack';
-import Base from './modules/base';
-import TopBar from './modules/TopBar';
-import Audio from './modules/Audio';
-import ZoomPage from './modules/ZoomPage';
-import PointerFllow from './modules/PointerFllow';
-import CursorAuto from './modules/CursorAuto';
-import BigText from './modules/BigText';
+import { defaults, load, save } from './settings.js'
+import { Reader, readableText, selectionText } from './reader.js'
+import { effects } from './effects.js'
+import { panel } from './panel.js'
 
-const InitModules = [ TopBar, Audio, ZoomPage, PointerFllow, CursorAuto, BigText ]
-class Assist extends Base {
-  
-    constructor(opts = {}) {
-      super(opts);
-      // 合并参数
-      this.mergeConfig(opts);
-      // 初始化插件
-      this.init();
-      this.isShow();
-      this.resetAction = this.reset
-    }
+const trigger = '#assist-open,[data-assist-open]'
+const hint = '选中文字后朗读，或直接朗读正文'
 
-    init() {
-       // 初始化dom
-      InitModules.map(item=>this.use(item))
-      this.registeStyle()
-      this.registeHtml()
-      // 初始化事件
-      InitModules.map(item=>this.useEvent(item)) 
-      // 格式化大段文本
-      this.formatLongText()
-     
+export default class Assist {
+  constructor({ namespace = 'wza-assist', content = 'main,article' } = {}) {
+    if (!/^[a-zA-Z][\w-]*$/.test(namespace)) throw new Error('无效的工具条标识')
+    this.config = { namespace, content }
+    this.state = load(namespace)
+    this.events = new AbortController()
+    const listeners = new Map()
+    this.message = {
+      subscribe: (key, fn) => {
+        if (!listeners.has(key)) listeners.set(key, new Set())
+        listeners.get(key).add(fn)
+        return () => listeners.get(key)?.delete(fn)
+      },
+      unsubscribe: (key, fn) => fn ? listeners.get(key)?.delete(fn) : listeners.delete(key),
+      publish: (key, value) => listeners.get(key)?.forEach(fn => fn(value))
     }
-    
-    reset() {
-      Audio.reset()
-      ZoomPage.reset()
-      CursorAuto.reset(this)
-      PointerFllow.reset(this)
-      BigText.reset(this)
-    }
-
+    this.resetAction = () => this.reset()
+    if (document.body) this.mount()
+    else this.on(document, 'DOMContentLoaded', () => this.mount())
   }
-  export default Assist;
+
+  on(target, type, fn) {
+    target.addEventListener(type, fn, { signal: this.events.signal })
+  }
+
+  mount() {
+    const { namespace } = this.config
+    if (document.getElementById(namespace)) throw new Error('工具条标识已被使用')
+    this.style = document.createElement('style')
+    document.head.append(this.style)
+    this.host = document.createElement('div')
+    this.host.id = namespace
+    this.host.dataset.assistPrivate = ''
+    document.body.append(this.host)
+    const root = this.host.attachShadow({ mode: 'open' })
+    panel(root)
+    this.root = root
+    this.status = root.querySelector('[role=status]')
+    this.caption = root.getElementById('caption')
+    this.reader = new Reader(msg => this.status.textContent = msg, text => {
+      if (this.state.bigtext) this.caption.textContent = text
+    }, this.events.signal)
+    this.on(root, 'click', event => {
+      const button = event.target.closest('button')
+      if (button) this.action(button.dataset.id)
+    })
+    this.on(root, 'mousedown', e => {
+      if (e.target.closest('[data-id=read]')) e.preventDefault()
+    })
+    this.on(document, 'click', event => {
+      const opener = event.target.closest?.(trigger)
+      if (!opener) return
+      event.preventDefault()
+      this.opener = opener
+      if (this.redirect) {
+        const href = opener.getAttribute('assist-href')
+        if (href) {
+          const url = new URL(href, location.href)
+          if (url.origin === location.origin && /^https?:$/.test(url.protocol)) {
+            save(namespace, { ...this.state, show: true })
+            location.assign(url)
+          }
+        }
+        return
+      }
+      this.show()
+    })
+    this.on(document, 'keydown', e => {
+      if (e.defaultPrevented) return
+      if (e.key === 'Escape' && this.state.show) this.close()
+      else if (e.altKey && e.shiftKey && e.code === 'KeyA') {
+        e.preventDefault()
+        this.state.show ? this.close() : this.show()
+      } else if (['Enter',' '].includes(e.key) && e.target.matches?.(trigger) && !e.target.matches('button,a[href]')) {
+        e.preventDefault()
+        e.target.click()
+      }
+    })
+    const added = []
+    const prepare = () => {
+      document.querySelectorAll(trigger).forEach(el => {
+        if (!el.matches('button,a[href]')) {
+          for (const [name,value] of [['tabindex','0'],['role','button']]) {
+            if (!el.hasAttribute(name)) {
+              el.setAttribute(name, value)
+              added.push([el,name,value])
+            }
+          }
+        }
+      })
+    }
+    this.events.signal.addEventListener('abort', () => {
+      for (const [el,name,value] of added) if (el.getAttribute(name) === value) el.removeAttribute(name)
+    })
+    prepare()
+    if (document.readyState === 'loading') this.on(document, 'DOMContentLoaded', prepare)
+    this.on(document, 'pointerover', e => this.inspect(e.target))
+    this.on(document, 'focusin', e => this.inspect(e.target))
+    this.on(document, 'pointermove', e => {
+      if (!this.state.show || !(this.state.pointer || this.state.mask)) return
+      this.x = e.clientX
+      this.y = e.clientY
+      if (!this.frame) this.frame = requestAnimationFrame(() => {
+        this.frame = 0
+        this.host.style.setProperty('--x', this.x + 'px')
+        this.host.style.setProperty('--y', this.y + 'px')
+      })
+    })
+    this.collapsed ??= this.state.show
+    this.status.textContent = hint
+    this.render()
+    queueMicrotask(() => { if (!this.events.signal.aborted) this.notify() })
+  }
+
+  inspect(target) {
+    const s = this.state
+    clearTimeout(this.delay)
+    if (!s.show || !(s.hover || s.bigtext) || target === this.host || target === document.body ||
+        target === document.documentElement || target.closest?.(trigger)) return
+    this.delay = setTimeout(() => {
+      if (!target.isConnected) return
+      const text = readableText(target, null, 300)
+      if (s.bigtext) this.caption.textContent = text
+      if (s.hover && text) this.reader.read(text, s.rate)
+    }, 160)
+  }
+
+  action(id) {
+    const s = this.state
+    switch (id) {
+      case 'open': return this.show()
+      case 'close': return this.close()
+      case 'collapse':
+        this.collapsed = true
+        this.render()
+        return this.root.querySelector('[data-id=open]').focus()
+      case 'reset': return this.reset()
+      case 'read': {
+        this.stop()
+        s.hover = false
+        this.update()
+        const selected = !window.getSelection()?.isCollapsed
+        const text = selected ? selectionText() : readableText(document.querySelector(this.config.content) || document.body)
+        this.reader.read(text, s.rate)
+        return
+      }
+      case 'stop':
+        this.stop()
+        s.hover = false
+        break
+      default: {
+        if (id in defaults && typeof defaults[id] === 'boolean') {
+          s[id] = !s[id]
+          if (id === 'hover') {
+            this.stop()
+            if (s.hover) this.status.textContent = '指向文字或用键盘聚焦即可朗读'
+          }
+          if (id === 'bigtext') this.caption.textContent = s.bigtext ? '指向需要阅读的文字' : ''
+        } else {
+          const key = id.slice(0, -1)
+          const step = key === 'rate' ? .25 : .1
+          const value = Math.round((s[key] + (id.endsWith('+') ? step : -step)) * 100) / 100
+          s[key] = Math.min(2, Math.max(key === 'rate' ? .75 : 1, value))
+        }
+      }
+    }
+    this.update()
+  }
+
+  render() {
+    const s = this.state
+    const root = this.root
+    this.host.toggleAttribute('data-left', s.left)
+    root.querySelector('aside').hidden = !s.show || this.collapsed
+    root.querySelector('[data-id=open]').hidden = !s.show || !this.collapsed
+    root.getElementById('mask').hidden = !s.show || !s.mask
+    root.getElementById('lines').hidden = !s.show || !s.pointer
+    this.caption.hidden = !s.show || !s.bigtext
+    root.querySelectorAll('[aria-pressed]').forEach(el => el.setAttribute('aria-pressed', s[el.dataset.id]))
+    for (const key of ['rate', 'zoom', 'font']) {
+      root.getElementById(key).value = key === 'rate' ? s[key] + '×' : Math.round(s[key] * 100) + '%'
+      root.querySelector(`[data-id="${key}-"]`).disabled = s[key] <= (key === 'rate' ? .75 : 1)
+      root.querySelector(`[data-id="${key}+"]`).disabled = s[key] >= 2 || (key === 'zoom' && !CSS.supports('zoom', '1.1'))
+    }
+    this.style.textContent = effects(this.config.namespace, s)
+  }
+
+  notify() {
+    const { show, zoom, bigtext } = this.state
+    const current = { openState: show, zoomState: show ? zoom : 1, bigTextState: show && bigtext }
+    const previous = this.previous
+    this.previous = current
+    for (const key in current) if (previous?.[key] !== current[key]) this.message.publish(key, current[key])
+  }
+
+  update() {
+    save(this.config.namespace, this.state)
+    if (this.root) {
+      this.render()
+      this.notify()
+    }
+  }
+
+  show() {
+    this.state.show = true
+    this.collapsed = false
+    this.update()
+    this.root?.querySelector('[data-id=collapse]').focus()
+  }
+
+  stop() {
+    clearTimeout(this.delay)
+    this.reader?.stop()
+    if (this.status) this.status.textContent = hint
+  }
+
+  reset() {
+    this.stop()
+    this.state = { ...defaults, show: this.state.show }
+    if (this.caption) this.caption.textContent = ''
+    this.update()
+  }
+
+  close() {
+    this.state.show = false
+    this.reset()
+    this.opener?.focus({ preventScroll: true })
+  }
+
+  showTag() {
+    this.redirect = true
+    this.close()
+  }
+
+  destroy() {
+    this.stop()
+    cancelAnimationFrame(this.frame)
+    this.events.abort()
+    this.style?.remove()
+    this.host?.remove()
+  }
+}

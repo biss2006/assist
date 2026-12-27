@@ -1,228 +1,41 @@
-# 网站无障碍工具条
+# Assist 无障碍阅读工具条
 
-## **什么是无障碍工具条？**
+为中文网站提供可收起的阅读面板。默认使用系统本地中文语音，图标、样式、大鼠标均内嵌在 JS 中。
 
-> 网站无障碍工具条，这是一个针对于 有视障、听说障碍、读写障碍、肢体障碍，机体功能衰退的老年人群或残障人士开发的一个网站辅助js插件
+## 接入
 
-![](tu1.png)
-
-## 功能
-
-1.文本朗读   2.页面放大&缩小   3.大鼠标样式   4.十字线   5.大字幕  6.指读
-
-## 演示地址
-
-https://muzihuaner.github.io/assist/example/index.html
-
-## 调用方式
-
-- 在网页合适的地方如banner处加入id为 assist-open 的标签；
-- 在页面底部 body 之前引入插件js；
-- 如果需要特殊处理的地方使用后面的API做对应处理；
-- 在网页根目录上传 /src/assets/allaw.cur文件;
-
-例子：
+复制 [dist/assist-entry.js](dist/assist-entry.js) 到自己网站的静态目录。下例假定放在 /assets/ 下。
 
 ```html
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>网站无障碍工具条</title>
-</head>
-<body>
-    <div id='assist-open'>无障碍</div>
-    <script type="text/javascript" src="../dist/assist-entry.js"></script>
-</body>
-</html>
+<button type="button" id="assist-open">无障碍阅读</button>
+<script defer src="/assets/assist-entry.js"></script>
 ```
 
-CDN地址（可替换）
+多个入口可用 `<button type="button" data-assist-open>阅读设置</button>`。旧版 div 入口仍可使用，动态插入的入口请用原生 button。
+
+直接打开 [示例页](example/index.html) 即可试用。正式接入建议使用同源静态文件。如使用自己的 CDN，把脚本路径改成发布后的固定版本地址。项目不会自动发布到任何平台。
+
+## 使用
+
+- 点击入口或按 Alt + Shift + A 打开或退出。Tab 移动焦点，Enter 或空格操作按钮。Esc 退出并恢复页面，收起保留设置。
+- 选择文字再点朗读，未选择时读取首个 main 或 article，找不到时读取 body。指读跟随鼠标或键盘焦点。开始连续朗读或点击停止会关闭指读。语速在下次朗读时生效。
+- 支持独立大字幕、页面缩放、字号、间距、阅读遮罩、十字线、大鼠标、高对比度、链接高亮和减少动画。窄屏可收起面板查看正文。阅读遮罩与十字线跟随指针。
+- 偏好保存在当前来源的 localStorage 中，刷新时以收起状态恢复。恢复默认保留面板，退出会清空偏好。存储不可用时仅当前页生效。
+
+## 隐私与边界
+
+只选用浏览器标记为本地的中文语音，不调用网上的语音服务。没有合适的声音时请安装系统中文语音包。字幕无需语音包。
+
+朗读和字幕忽略表单输入值、可编辑区域、隐藏节点及标记的私密区域。普通页面文字、图片替代文本和部分无障碍标签可能被读取。请给含个人数据的展示区域显式加标记，包括这些内容的副本。
 
 ```html
-<script type="text/javascript" src="https://fastly.jsdelivr.net/gh/muzihuaner/assist@main/dist/assist-entry.js"></script>
+<section data-assist-private>此区域不参与指读、字幕或正文朗读</section>
 ```
 
-无障碍图标样式
+该标记仅约束本插件。工具条不能替代网页本身的语义结构、键盘支持或专业读屏软件。
 
-<img src="https://a.sinaimg.cn/mintra/pic/2201190827/32aria.png" style="zoom:25%;" />
+面向支持 Shadow DOM 的现代浏览器，取消 IE 支持。缩放按钮按 CSS zoom 支持情况启用。高对比度、字号和缩放可能影响复杂布局，接入后请针对实际页面检查。严格 CSP 站点需考虑内联样式和 data: 光标资源。
 
-```html
-<div><img src="https://a.sinaimg.cn/mintra/pic/2201190827/32aria.png" height="32px" id='assist-open'></div>
-```
+[开发、API 和迁移](DEVELOPER.md)
 
-## API
-
-- showTag; 用于打开无障碍标识，（点击无障碍后并不在当前页面打开，而是跳转到其他没有调用showTag的页面打开）
-
-```html
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>网站无障碍工具条</title>
-</head>
-<body>
-<a  id='assist-open' assist-href='https://'>无障碍</a>
-<script type="text/javascript" src="dist/assist-entry.js"></script>
- <script>
-          ~(function(){
-            AssistEntry.showTag() // 如果当前页面点击 无障碍 按钮后需要跳转到其他页面打开无障碍功能，则需要调用此函数做cookie标记
-          })()
- </script>
-</body>
-</html>
-```
-
-- zoomState; 返回页面放大倍数
-
-```html
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>网站无障碍工具条</title>
-</head>
-<body>
-<a  id='assist-open' assist-href='https://'>无障碍</a>
-<script type="text/javascript" src="dist/assist-entry.js"></script>
- <script>
-          ~(function(){
-              AssistEntry.message.subscribe('zoomState', state => {
-                    console.log(`页面放大倍数：${state}`);
-              })
-          })()
- </script>
-</body>
-</html>
-```
-
-- openState; 返回插件打开状态
-
-```html
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>网站无障碍工具条</title>
-</head>
-<body>
-<a  id='assist-open' assist-href='https://'>无障碍</a>
-<script type="text/javascript" src="dist/assist-entry.js"></script>
- <script>
-          ~(function(){
-              AssistEntry.message.subscribe('openState', state => {
-                    console.log(`是否开启无障碍模式：${state}`);
-             })
-          })()
- </script>
-</body>
-</html>
-```
-
-- bigTextState; 大字幕开启状态
-
-```html
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>网站无障碍工具条</title>
-</head>
-<body>
-<a  id='assist-open' assist-href='https://'>无障碍</a>
-<script type="text/javascript" src="dist/assist-entry.js"></script>
- <script>
-          ~(function(){
-              AssistEntry.message.subscribe('bigTextState', state => {
-                    console.log(`是否开大字幕模式：${state}`);
-             })
-          })()
- </script>
-</body>
-</html>
-```
-
-### 页面标注:
-
-> 对于插件无法识别或识别不准的标签需业务自行标注，标注规范如下
-
-1 - 对于img标签，需设置 alt ，如
-
-```html
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>网站无障碍工具条</title>
-</head>
-<body>
- <img alt="网站无障碍工具条无障碍图片" src="https://gimg2.baidu.com/image_search/src=http%3A%2F%2Fcdn.duitang.com%2Fuploads%2Fblog%2F201306%2F25%2F20130625150506_fiJ2r.jpeg&refer=http%3A%2F%2Fcdn.duitang.com&app=2002&size=f9999,10000&q=a80&n=0&g=0n&fmt=jpeg?sec=1627139099&t=524628587af020410785e8ba98157609">
-</body>
-</html>
-```
-
-2 - 对于其他标签，需使用 title 进行标注，如
-
-```html
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>网站无障碍工具条</title>
-</head>
-<body>
- <div title="网站无障碍工具条">
-   网站无障碍工具条
- </div>
-</body>
-</html>
-```
-
-3 - 对于非语意化标签，需加入 role来标注其真实属性，如果不标注title，则取标签内容，如
-
-```html
-<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>网站无障碍工具条</title>
-</head>
-<body>
- <div role="button" title="提交">
-   提交
- </div>
-</body>
-</html>
-```
-
-### 隐藏模块：
-
-> 对业务中需要隐藏的模块加一个class名 qunar-assist-hide ，插件在打开的时候会自动监测这个class名统一隐藏
-
-### 页面缩放影响：
-
-> 随着页面放大，部分非自适应或者绝对定位的组件可能会出现错位问题，需业务开发自行调整
-
-### 大段文本识别：
-
-> 对于可能出现大段文本的地方，需要在当前标签加一个名为 qunar-assist-long-text 的class，插件会自动对这个class下的内容进行分割
-
-### 兼容性
-
-- ie10+
-- 所有主流浏览器
-- 火狐（不支持页面放大功能）
-
-[开发者关注](./DEVELOPER.md "开发者关注")
-
-参考：
-https://github.com/duheng/assist
-
-https://github.com/gemgin/AmblyopiaTool
-
-https://blog.csdn.net/Z51047299/article/details/123617530
-
-本项目使用了网易有道词典语音API
+基于 [muzihuaner/assist](https://github.com/muzihuaner/assist) 继续维护，原作者墨子，MIT。

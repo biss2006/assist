@@ -1,0 +1,156 @@
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+import { resolve } from 'node:path'
+
+let browser
+before(async () => { browser = await chromium.launch() })
+after(async () => browser.close())
+
+async function demo(t, width = 1280) {
+  const page = await browser.newPage({ viewport: { width, height: 720 } })
+  const errors = []
+  page.setDefaultTimeout(3000)
+  page.on('pageerror', e => errors.push(e.message))
+  t.after(async () => {
+    await page.close()
+    assert.deepEqual(errors, [])
+  })
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url())
+    if (url.origin === 'https://demo.test' && ['/example/index.html','/dist/assist-entry.js'].includes(url.pathname)) {
+      return route.fulfill({ path: resolve('.' + url.pathname) })
+    }
+    errors.push(url.href)
+    return route.abort()
+  })
+  await page.goto('https://demo.test/example/index.html')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await page.locator('aside').waitFor()
+  return page
+}
+
+for (const width of [320,375,768,1280]) {
+  test('keyboard and layout ' + width, async t => {
+    const page = await demo(t, width)
+    const buttons = page.locator('aside button')
+    assert.equal(await buttons.count(), 21)
+    for (const btn of await buttons.all()) {
+      await btn.scrollIntoViewIfNeeded()
+      const box = await btn.boundingBox()
+      assert.ok(box.x >= 0 && box.x + box.width <= width && box.height >= 44)
+      if (await btn.isEnabled()) assert.ok(await btn.evaluate(el => el.tabIndex === 0))
+    }
+    await page.keyboard.press('Escape')
+    assert.ok(await page.locator('#assist-open').evaluate(el => el === document.activeElement))
+  })
+}
+
+test('reset, persistence, events, dynamic content and close without navigation', async t => {
+  const p = await demo(t)
+  const click = id => p.locator('[data-id="' + id + '"]').click()
+  await p.evaluate(() => {
+    window.changes = []
+    AssistEntry.message.subscribe('zoomState', v => changes.push(v))
+    document.body.insertAdjacentHTML('beforeend','<input value="draft"><a href="#">link</a>')
+  })
+  await click('zoom+')
+  await click('cursor')
+  assert.equal(await p.locator('main').evaluate(el => getComputedStyle(el).zoom), '1.1')
+  assert.match(await p.locator('a').last().evaluate(el => getComputedStyle(el).cursor), /svg/)
+  await click('reset')
+  assert.deepEqual(await p.evaluate(() => changes), [1.1,1])
+  await click('close')
+  assert.equal(await p.locator('input').inputValue(), 'draft')
+  await p.locator('#assist-open').click()
+  await p.reload()
+  assert.ok(await p.locator('[data-id=open]').isVisible())
+  assert.doesNotMatch(await p.locator('main').evaluate(el => getComputedStyle(el).cursor), /svg/)
+  await p.evaluate(() => AssistEntry.destroy())
+  assert.equal(await p.locator('#wza-assist').count(), 0)
+})
+
+test('private text excluded from captions, full text and selections', async t => {
+  const p = await demo(t)
+  await p.evaluate(() => {
+    window.spoken = []
+    speechSynthesis.getVoices = () => [{ localService:true, lang:'zh-CN' }]
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+    speechSynthesis.speak = m => { spoken.push(m.text); queueMicrotask(m.onend) }
+    document.querySelector('main').innerHTML = '<p>公开<input type="password" value="SECRET"><textarea>SECRET</textarea><b data-assist-private>SECRET</b><span contenteditable>SECRET</span>内容</p><p>其它</p>'
+  })
+  await p.locator('[data-id=bigtext]').click()
+  await p.locator('[data-id=hover]').click()
+  await p.locator('input').hover()
+  await p.waitForTimeout(250)
+  assert.equal(await p.locator('#caption').textContent(), '')
+  await p.locator('[data-id=read]').click()
+  assert.equal(await p.evaluate(() => spoken.join('')), '公开内容 其它')
+  await p.evaluate(() => { spoken.length = 0; window.getSelection().selectAllChildren(document.querySelector('p')) })
+  await p.locator('[data-id=read]').click()
+  assert.equal(await p.evaluate(() => spoken.join('')), '公开内容')
+})
+
+test('no network voice fallback', async t => {
+  const p = await demo(t)
+  await p.evaluate(() => {
+    speechSynthesis.getVoices = () => [{localService:false,lang:'zh-CN'}]
+    speechSynthesis.speak = () => { throw Error('unexpected speech') }
+  })
+  await p.locator('[data-id=read]').click()
+  await p.getByText(/未找到本地中文语音/).waitFor()
+})
+
+test('legacy settings and late script initialization', async t => {
+  const p = await demo(t)
+  await p.evaluate(() => {
+    AssistEntry.destroy()
+    localStorage.clear()
+    document.cookie = 'wza-assist=' + encodeURIComponent(JSON.stringify({show:true,zomm:1.2,cursor:true})) + '; Path=/'
+    document.querySelector('nav').innerHTML = '<div id="assist-open"><span>旧版入口</span></div>'
+  })
+  await p.addScriptTag({ path: resolve('dist/assist.js') })
+  await p.evaluate(() => { window.instance = new AssistEntry() })
+  assert.equal(await p.locator('main').evaluate(el => getComputedStyle(el).zoom), '1.2')
+  assert.equal(await p.evaluate(() => document.cookie), '')
+  await p.locator('#assist-open span').click()
+  await p.locator('aside').waitFor()
+  await p.evaluate(() => instance.destroy())
+  assert.equal(await p.locator('#assist-open').getAttribute('tabindex'), null)
+  await p.evaluate(() => { window.instance = new AssistEntry() })
+  await p.keyboard.press('Escape')
+  await p.keyboard.press('Alt+Shift+a')
+  await p.locator('aside').waitFor()
+})
+
+test('local voice appears asynchronously, stop cancels reading', async t => {
+  const p = await demo(t)
+  await p.evaluate(() => {
+    window.calls = []
+    speechSynthesis.getVoices = () => []
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+    speechSynthesis.speak = msg => calls.push(msg.lang)
+    speechSynthesis.cancel = () => calls.push('cancel')
+  })
+  await p.locator('[data-id=read]').click()
+  await p.evaluate(() => {
+    speechSynthesis.getVoices = () => [{localService:true,lang:'zh-CN'}]
+    speechSynthesis.dispatchEvent(new Event('voiceschanged'))
+  })
+  await p.locator('[data-id=stop]').click()
+  assert.deepEqual(await p.evaluate(() => calls), ['zh-CN','cancel'])
+})
+
+test('visual aids apply to new elements and restore original styles', async t => {
+  const p = await demo(t)
+  for (const id of ['spacing','font+','contrast','links','motion','mask','pointer','left']) {
+    await p.locator('[data-id="' + id + '"]').click()
+  }
+  await p.evaluate(() => document.body.insertAdjacentHTML('beforeend','<a id="new" href="#" style="color:red">New</a>'))
+  assert.equal(await p.locator('#new').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 227, 104)')
+  await p.mouse.move(500,300)
+  await p.waitForFunction(() => document.querySelector('#wza-assist').style.getPropertyValue('--y') === '300px')
+  await p.keyboard.press('Escape')
+  assert.equal(await p.locator('#new').evaluate(el => getComputedStyle(el).color), 'rgb(255, 0, 0)')
+})

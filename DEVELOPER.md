@@ -1,28 +1,48 @@
-## 开发者需关注的
-
-#### 基础配置（src/config.json）
-1 - namespace 给插件起一个命名空间
-
-2 - domain    在你的具体项目中你需要设置如 .baidu.com 的 domain 来保持你网站多页面之间的状态保持
-
-3 - url       文本转语音的api接口，目前用的是百度免费的，如用于生产环境你需要自行开发
-
-```
-{
-	"namespace": "mozi-assist",
-	"domain": "",  
-	"url": "//tts.baidu.com/text2audio"
-}
-```
-
-#### 开发
+# 开发与集成
 
 使用 Node.js 26.x 和 pnpm 12.31.0。
 
-```
+```sh
 pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm test
 pnpm start
 ```
-启动后访问 http://localhost:3000/example/index.html
 
-运行 `pnpm build` 构建生产文件，输出到 `dist/`。
+开发地址为 http://127.0.0.1:3000/example/index.html 。单独执行 `pnpm build` 生成两个独立的 UMD 文件。测试会先构建，然后通过 Playwright 离线加载示例页。语音用模拟对象验证，不代表真机播放测试。
+
+## 选择一个入口
+
+- assist-entry.js 自动挂载，浏览器全局 AssistEntry 是实例。加载脚本前可设置 window.AssistOptions。
+- assist.js 提供构造函数，适合在 SPA 挂载和卸载时管理实例。不要同时引入两个文件。
+
+```html
+<script src="/assets/assist.js"></script>
+<script>
+  const reader = new AssistEntry({ namespace: 'wza-assist', content: '#article' })
+  const unsubscribe = reader.message.subscribe('zoomState', value => console.log(value))
+  // 离开页面时调用 unsubscribe() 和 reader.destroy()
+</script>
+```
+
+namespace 必须以英文字母开头，仅包含字母、数字、下划线、连字符。它也是容器 ID 和存储键。content 为正文 CSS 选择器，默认 main,article。每页挂载一个实例。若正文不存在会回退到 body，业务页应标记私密区域。
+
+## 接口
+
+| 调用 | 作用 |
+| --- | --- |
+| show() / close() | 展开 / 退出并恢复样式 |
+| reset() / resetAction() | 恢复默认偏好 |
+| destroy() | 移除面板、页面样式和监听，停止朗读，保留偏好 |
+| message.subscribe(key, fn) | 监听变化，返回取消订阅函数 |
+| message.unsubscribe(key, fn) | 取消指定订阅，省略 fn 清除此事件的全部订阅 |
+| showTag() | 当前页作为跳转页，点击入口时打开同源的 assist-href 目标 |
+
+事件包括 openState 和 bigTextState（布尔值）、zoomState（缩放倍数）。若脚本使用 defer，请在它之后的 defer 脚本或 DOMContentLoaded 中调用 API。订阅后如需读取当前值，使用实例的 state.show、state.bigtext 和 state.zoom。
+
+## 从旧版迁移
+
+1. 替换旧脚本，去掉旧 CDN、外部语音配置和 cur 文件引用。原先绑定的 #assist-open 保留。旧的 .wza-assist-hide 和 .qunar-assist-hide 仍在开启时隐藏。
+2. 不再改写 long-text 节点，正文朗读自动分句。原先依赖生成 label 的代码需调整。原有工具条内部 DOM 已改为 Shadow DOM，请使用公开方法。
+3. 首次加载尝试迁移同名旧 Cookie。跨子域共享和旧的忽略页列表不再使用，跳转页请每次调用 showTag()。旧 domain 和 url 配置无效。
+4. 插件使用当前文档的语音合成队列。站点若也使用 speechSynthesis，请协调停止操作，避免 cancel() 打断其他朗读。
