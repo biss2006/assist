@@ -207,7 +207,7 @@ export default class Assist {
         this.caption.textContent = text
         this.caption.scrollTop = 0
       }
-      if (s.hover && text) this.reader.read(text)
+      if (s.hover && text) this.reader.read(text, target)
     }, 160)
   }
 

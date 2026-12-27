@@ -141,15 +141,24 @@
   // All three reading modes share the same exclusions.
   const excluded = 'input,textarea,select,option,script,style,template,noscript,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"],[data-assist-private],[aria-hidden="true"],[hidden]';
 
-  function visible(el) {
-    const style = getComputedStyle(el);
-    return !el.matches(excluded) && style.display !== 'none' && style.visibility === 'visible' &&
-      style.contentVisibility !== 'hidden' && style.opacity !== '0'
+  function accessibleName(el) {
+    return el.getAttribute('aria-label') || (el.tagName === 'IMG' ? el.alt : '')
   }
 
-  function allowed(el) {
+  function visibleStyle(el) {
+    if (el.matches(excluded)) return null
+    const style = getComputedStyle(el);
+    return style.display !== 'none' && style.visibility === 'visible' &&
+      style.contentVisibility !== 'hidden' && style.opacity !== '0' ? style : null
+  }
+
+  function allowed(el, checked) {
     if (!el?.isConnected || el.isContentEditable) return false
-    for (; el; el = el.parentElement) if (!visible(el)) return false
+    for (; el; el = el.parentElement) {
+      if (checked?.has(el)) break
+      if (!visibleStyle(el)) return false
+      checked?.add(el);
+    }
     return true
   }
 
@@ -161,13 +170,15 @@
       yield { text: node.data.slice(start,end), node, start };
       return
     }
-    if (node.nodeType !== Node.ELEMENT_NODE || !visible(node)) return
-    const name = node.getAttribute('aria-label') || (node.tagName === 'IMG' ? node.alt : '');
+    if (node.nodeType !== Node.ELEMENT_NODE) return
+    const style = visibleStyle(node);
+    if (!style) return
+    const name = accessibleName(node);
     if (!range && name && (hover || node.matches('img,svg,button,a,[role="img"]'))) {
       yield { text:name, node };
       return
     }
-    const block = !getComputedStyle(node).display.startsWith('inline') || node.tagName === 'BR';
+    const block = !style.display.startsWith('inline') || node.tagName === 'BR';
     if (block) yield { text:' ' };
     for (const child of node.childNodes) yield* fragments(child, range, false);
     if (block) yield { text:' ' };
@@ -201,7 +212,7 @@
             span.setStart(part.node, offset);
             span.setEnd(part.node, offset + piece.length);
           } else span.selectNodeContents(part.node);
-          spans.push({ range:span, node:part.node, original:part.node.nodeType === 3 ? piece : null });
+          spans.push({ range:span, node:part.node, original:part.node.nodeType === Node.TEXT_NODE ? piece : part.text });
         }
         offset += piece.length;
         text += piece;
@@ -248,9 +259,9 @@
       CSS.highlights?.delete('assist-reading');
     }
 
-    read(source) {
+    read(source, hoverTarget) {
       this.stop();
-      this.queue = typeof source === 'string' ? sentencesOfText(source) : source;
+      this.queue = typeof source === 'string' ? sentencesOfText(source, hoverTarget) : source;
       this.move(1);
     }
 
@@ -304,11 +315,18 @@
       const voice = voices.find(v => v.voiceURI === options.voice) ||
         voices.find(v => /^zh[-_]CN$/i.test(v.lang)) || voices[0];
       if (!voice) return this.finish('未找到本地中文语音，请安装系统中文语音包')
-      const { text, spans } = this.history[this.index];
+      const { text, spans, hoverTarget, originalText } = this.history[this.index];
+      if (hoverTarget && readableText(hoverTarget) !== originalText) {
+        return this.finish('正文已变化，请重新朗读')
+      }
       if (spans.length) {
         const elements = spans.map(({node}) => node.nodeType === 1 ? node : node.parentElement);
-        if (elements.some(el => !allowed(el)) || spans.some(({range,node,original}) =>
-            original !== null && (range.startContainer !== node || range.toString() !== original))) {
+        // Only reuse ancestor checks within this synchronous playback attempt.
+        const checked = new Set();
+        if (elements.some(el => !allowed(el, checked)) || spans.some(({range,node,original}) =>
+            node.nodeType === Node.TEXT_NODE
+              ? range.startContainer !== node || range.toString() !== original
+              : accessibleName(node) !== original)) {
           return this.finish('正文已变化，请重新朗读')
         }
         if (CSS.highlights && window.Highlight) CSS.highlights.set('assist-reading', new Highlight(...spans.map(s => s.range)));
@@ -338,9 +356,9 @@
     }
   }
 
-  function* sentencesOfText(text) {
+  function* sentencesOfText(text, hoverTarget) {
     for (const [piece] of text.matchAll(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu)) {
-      yield { text:piece, spans:[] };
+      yield { text:piece, spans:[], hoverTarget, originalText:text };
     }
   }
 
@@ -679,7 +697,7 @@
           this.caption.textContent = text;
           this.caption.scrollTop = 0;
         }
-        if (s.hover && text) this.reader.read(text);
+        if (s.hover && text) this.reader.read(text, target);
       }, 160);
     }
 

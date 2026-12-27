@@ -342,3 +342,31 @@ test('paused speech does not repeat removed text', async t => {
   await press(p,'pause')
   assert.equal(await p.evaluate(() => said.length),1)
 })
+
+test('paused reading drops a changed image description', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.locator('main').evaluate(el => el.innerHTML = '<img alt="原说明">')
+  await press(p,'read')
+  await press(p,'pause')
+  await p.locator('main img').evaluate(el => el.alt = '新说明')
+  await press(p,'pause')
+  assert.deepEqual(await p.evaluate(() => said), ['原说明'])
+})
+
+test('hover reading stops when a descendant becomes private', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await press(p,'hover')
+  await p.evaluate(() => {
+    const main = document.querySelector('main')
+    main.innerHTML = '<p>公开。<span>后文。</span></p>'
+    AssistEntry.inspect(main.firstChild)
+  })
+  await p.waitForFunction(() => said.length > 0)
+  await p.evaluate(() => {
+    document.querySelector('main span').dataset.assistPrivate = ''
+    lastMessage.onend()
+  })
+  assert.deepEqual(await p.evaluate(() => said), ['公开。'])
+})
