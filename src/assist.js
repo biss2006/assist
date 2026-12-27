@@ -1,3 +1,4 @@
+import { launcher } from './launcher.js'
 import { defaults, load, save } from './settings.js'
 import { Reader, readableText, sentences } from './reader.js'
 import { effects, FontScale } from './effects.js'
@@ -8,9 +9,9 @@ const trigger = '#assist-open,[data-assist-open]'
 const hint = '选中文字后朗读，或直接朗读正文'
 
 export default class Assist {
-  constructor({ namespace = 'wza-assist', content = 'main,article', nonce = document.currentScript?.nonce, disabled = [], shortcuts = true } = {}) {
+  constructor({ namespace = 'wza-assist', content = 'main,article', nonce = document.currentScript?.nonce, disabled = [], shortcuts = true, floating = true } = {}) {
     if (!/^[a-zA-Z][\w-]*$/.test(namespace)) throw new Error('无效的工具条标识')
-    this.config = { namespace, content, nonce, shortcuts }
+    this.config = { namespace, content, nonce, shortcuts, floating }
     this.disabled = new Set(disabled)
     this.state = load(namespace)
     for (const id of this.disabled) {
@@ -53,6 +54,7 @@ export default class Assist {
     const root = this.host.attachShadow({ mode: 'open' })
     panel(root, this.config.nonce)
     this.root = root
+    this.launcher = launcher(this)
     this.status = root.querySelector('[role=status]')
     this.caption = root.getElementById('caption')
     this.display = preferences(this)
@@ -217,12 +219,14 @@ export default class Assist {
     if (this.disabled.has(id.replace(/[+-]$/, '')) && !['close','reset','open','collapse','stop'].includes(id)) return
     const s = this.state
     switch (id) {
-      case 'open': return this.show()
+      case 'open':
+        if (!s.show) this.opener = this.launcher
+        return this.show()
       case 'close': return this.close()
       case 'collapse':
         this.collapsed = true
         this.render()
-        return this.root.querySelector('[data-id=open]').focus()
+        return this.launcher.focus()
       case 'reset': return this.reset()
       case 'read': {
         this.stop()
@@ -267,7 +271,7 @@ export default class Assist {
     const root = this.root
     this.host.toggleAttribute('data-left', s.left)
     root.querySelector('aside').hidden = !s.show || this.collapsed
-    root.querySelector('[data-id=open]').hidden = !s.show || !this.collapsed
+    this.launcher.hidden = s.show ? !this.collapsed : !this.config.floating || !!this.redirect
     root.getElementById('mask').hidden = !s.show || !s.mask
     root.getElementById('lines').hidden = !s.show || !s.pointer
     this.caption.hidden = !s.show || !s.bigtext

@@ -5,6 +5,91 @@
   (global = typeof globalThis !== 'undefined' ? globalThis : global || self, global.AssistEntry = factory());
 })(this, (function () { 'use strict';
 
+  // Keep docking separate from reading preferences so exiting doesn't move the button.
+  function launcher(app) {
+    const button = app.root.querySelector('[data-id=open]');
+    if (!app.config.floating) return button
+
+    button.className = 'launcher';
+    button.setAttribute('aria-label', '打开无障碍阅读');
+    button.title = '无障碍阅读（可拖动或用方向键移动）';
+    button.innerHTML = `<svg aria-hidden="true" viewBox="0 0 32 32">
+    <circle cx="16" cy="6" r="3.5" fill="currentColor" stroke="none"/>
+    <path d="M5 11Q16 15 27 11M16 14V19M10 28L16 19L22 28" stroke-width="3.5"/>
+  </svg>`;
+
+    const key = app.config.namespace + ':launcher';
+    let left = false, ratio = .65;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      if (saved && Number.isFinite(saved.ratio) && saved.ratio >= 0 && saved.ratio <= 1) {
+        left = saved.left === true;
+        ratio = saved.ratio;
+      }
+    } catch { /* Storage may be blocked. */ }
+
+    function dock(save = false) {
+      button.classList.toggle('dock-left', left);
+      button.style.left = '';
+      button.style.right = '';
+      button.style.top = '';
+      button.style.setProperty('--position', ratio);
+      if (save) {
+        try { localStorage.setItem(key, JSON.stringify({left, ratio})); } catch { /* Session only. */ }
+      }
+    }
+    dock();
+
+    let drag, moved = false;
+    app.on(button, 'pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0 || drag) return
+      moved = false;
+      drag = { id:e.pointerId, x:e.clientX, y:e.clientY, left:button.offsetLeft, top:button.offsetTop };
+      button.setPointerCapture(e.pointerId);
+    });
+    app.on(button, 'pointermove', e => {
+      if (drag?.id !== e.pointerId) return
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!moved && Math.hypot(dx, dy) < 6) return
+      moved = true;
+      const x = Math.max(0, Math.min(drag.left + dx, app.host.clientWidth - button.offsetWidth));
+      const y = Math.max(0, Math.min(drag.top + dy, app.host.clientHeight - button.offsetHeight));
+      button.style.right = 'auto';
+      button.style.left = x + 'px';
+      button.style.top = y + 'px';
+    });
+    app.on(button, 'pointerup', e => {
+      if (drag?.id !== e.pointerId) return
+      drag = null;
+      if (!moved) return
+      left = button.offsetLeft + button.offsetWidth / 2 < app.host.clientWidth / 2;
+      ratio = Math.min(1, button.offsetTop / Math.max(1, app.host.clientHeight - button.offsetHeight));
+      dock(true);
+    });
+    app.on(button, 'lostpointercapture', e => {
+      if (drag?.id !== e.pointerId) return
+      drag = null;
+      dock();
+    });
+    app.on(button, 'click', e => {
+      if (moved && e.detail) e.stopPropagation();
+      moved = false;
+    });
+    app.on(button, 'keydown', e => {
+      if (drag || e.altKey || e.ctrlKey || e.metaKey) return
+      switch (e.key) {
+        case 'ArrowLeft': left = true; break
+        case 'ArrowRight': left = false; break
+        case 'ArrowUp': ratio = Math.max(0, ratio - .1); break
+        case 'ArrowDown': ratio = Math.min(1, ratio + .1); break
+        default: return
+      }
+      e.preventDefault();
+      dock(true);
+    });
+    return button
+  }
+
   const palettes = {
     dark: ['黑底白字','#000','#fff'],
     yellow: ['黑底黄字','#000','#ffed69'],
@@ -188,7 +273,8 @@
     if (!allowed(root)) return ''
     let result = '';
     for (const {text} of fragments(root, null, true)) {
-      result += text.slice(0, limit - result.length);
+      // Leading block separators must not shorten the preview of nested text.
+      result += (result ? text : text.trimStart()).slice(0, limit - result.length);
       if (result.length >= limit) break
     }
     return result.replace(/\s+/g,' ').trim() || root.title?.slice(0,limit) || ''
@@ -447,7 +533,7 @@
     }
   }
 
-  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { cursor: grab; touch-action: none; user-select: none; margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid transparent; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\nbutton:focus-visible { outline: 3px solid #ed8900; outline-offset: 1px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#custom label { display: block; padding: 6px 2px }\n#custom output { float: right; width: auto }\n#custom input { display: block; width: 100%; min-height: 36px; accent-color: var(--sea) }\n#caption.top { top: 0; bottom: auto }\n#caption.light { background: white; color: black }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - var(--height) / 2); height: var(--height); width: 100%; box-shadow: 0 0 0 150vmax rgb(6 23 42 / var(--shade)); border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n\n.playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }\nsummary { padding: 10px 0; cursor: pointer; font-weight: 600 }\nselect, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }\nselect { border: 1px solid #7893a5; color: var(--ink); background: white; border-radius: 6px }\n";
+  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]:not(.launcher)) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { cursor: grab; touch-action: none; user-select: none; margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid transparent; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\nbutton:focus-visible { outline: 3px solid #ed8900; outline-offset: 1px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#custom label { display: block; padding: 6px 2px }\n#custom output { float: right; width: auto }\n#custom input { display: block; width: 100%; min-height: 36px; accent-color: var(--sea) }\n#caption.top { top: 0; bottom: auto }\n#caption.light { background: white; color: black }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - var(--height) / 2); height: var(--height); width: 100%; box-shadow: 0 0 0 150vmax rgb(6 23 42 / var(--shade)); border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n\n.playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }\nsummary { padding: 10px 0; cursor: pointer; font-weight: 600 }\nselect, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }\nselect { border: 1px solid #7893a5; color: var(--ink); background: white; border-radius: 6px }\n\n[data-id=open].launcher {\n  --size: 56px;\n  width: var(--size); height: var(--size); padding: 0; border-radius: 50%;\n  top: clamp(var(--edge), (100% - var(--size)) * var(--position), 100% - var(--size) - var(--edge));\n  border: 2px solid white; box-shadow: 0 3px 12px #102d4859;\n  touch-action: none; user-select: none;\n}\n[data-id=open].launcher.dock-left { left: var(--edge); right: auto }\n.launcher svg { width: 34px; height: 34px; pointer-events: none }\n.launcher:hover { background: #004e4b }\n.launcher:active { cursor: grabbing }\n";
 
   const icons = {
     read: 'M5 4l14 8-14 8z',
@@ -516,9 +602,9 @@
   const hint = '选中文字后朗读，或直接朗读正文';
 
   class Assist {
-    constructor({ namespace = 'wza-assist', content = 'main,article', nonce = document.currentScript?.nonce, disabled = [], shortcuts = true } = {}) {
+    constructor({ namespace = 'wza-assist', content = 'main,article', nonce = document.currentScript?.nonce, disabled = [], shortcuts = true, floating = true } = {}) {
       if (!/^[a-zA-Z][\w-]*$/.test(namespace)) throw new Error('无效的工具条标识')
-      this.config = { namespace, content, nonce, shortcuts };
+      this.config = { namespace, content, nonce, shortcuts, floating };
       this.disabled = new Set(disabled);
       this.state = load(namespace);
       for (const id of this.disabled) {
@@ -561,6 +647,7 @@
       const root = this.host.attachShadow({ mode: 'open' });
       panel(root, this.config.nonce);
       this.root = root;
+      this.launcher = launcher(this);
       this.status = root.querySelector('[role=status]');
       this.caption = root.getElementById('caption');
       this.display = preferences(this);
@@ -725,12 +812,14 @@
       if (this.disabled.has(id.replace(/[+-]$/, '')) && !['close','reset','open','collapse','stop'].includes(id)) return
       const s = this.state;
       switch (id) {
-        case 'open': return this.show()
+        case 'open':
+          if (!s.show) this.opener = this.launcher;
+          return this.show()
         case 'close': return this.close()
         case 'collapse':
           this.collapsed = true;
           this.render();
-          return this.root.querySelector('[data-id=open]').focus()
+          return this.launcher.focus()
         case 'reset': return this.reset()
         case 'read': {
           this.stop();
@@ -775,7 +864,7 @@
       const root = this.root;
       this.host.toggleAttribute('data-left', s.left);
       root.querySelector('aside').hidden = !s.show || this.collapsed;
-      root.querySelector('[data-id=open]').hidden = !s.show || !this.collapsed;
+      this.launcher.hidden = s.show ? !this.collapsed : !this.config.floating || !!this.redirect;
       root.getElementById('mask').hidden = !s.show || !s.mask;
       root.getElementById('lines').hidden = !s.show || !s.pointer;
       this.caption.hidden = !s.show || !s.bigtext;

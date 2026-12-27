@@ -48,7 +48,8 @@ export function readableText(root, limit = 300) {
   if (!allowed(root)) return ''
   let result = ''
   for (const {text} of fragments(root, null, true)) {
-    result += text.slice(0, limit - result.length)
+    // Leading block separators must not shorten the preview of nested text.
+    result += (result ? text : text.trimStart()).slice(0, limit - result.length)
     if (result.length >= limit) break
   }
   return result.replace(/\s+/g,' ').trim() || root.title?.slice(0,limit) || ''
