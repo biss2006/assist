@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Use only GitHub API metadata. Never check out PR code or load artifacts here.
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v8
         with:
           script: |
             const run = context.payload.workflow_run
