@@ -64,3 +64,12 @@ window.AssistOptions = {
 - 使用 CSP 时可传入服务端当次响应生成的 nonce。默认读取当前脚本的 nonce，需与 style-src 匹配。光标需允许 data: 图片。未适配强制 Trusted Types。
 - 页面缩放按 body 的直接子元素设置。固定浮层可在对应直接子元素加 data-assist-no-zoom。dialog、模态对话框和 .el-overlay 默认跳过，嵌套在缩放容器内的元素仍会受父级影响。
 - URL 变化会停止朗读并清空字幕。URL 不变的视图切换可在路由钩子调用实例的 routeChanged()。卸载时仍需调用 destroy()。
+
+## 本地发布
+
+1. 执行 `pnpm install --frozen-lockfile` 和 `pnpm exec playwright install chromium firefox`。
+2. 更新 package.json 的三段式版本号，执行 `pnpm run test:firefox` 复测。
+3. 执行 `pnpm run release:local`。构建及 Chromium 回归测试完成后，在 release/v版本号/ 生成两个独立入口和 manifest.json。重复执行将覆盖相同版本的本地文件。
+4. 选择一个入口复制到自己的静态目录。manifest.json 包含字节数和 SHA-384 完整性值，供核对部署文件。使用 SRI 时将对应的 integrity 值填入 script 标签，跨域使用还需配置 CORS。
+
+release/ 已忽略，不会自动上传。仓库中的 dist/ 与源码一同提交。

@@ -1,10 +1,10 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright'
+import { chromium, firefox } from 'playwright'
 import { resolve } from 'node:path'
 
 let browser
-before(async () => { browser = await chromium.launch() })
+before(async () => { browser = await (process.env.ASSIST_BROWSER === 'firefox' ? firefox : chromium).launch() })
 after(async () => browser.close())
 
 async function demo(t, width = 1280) {
