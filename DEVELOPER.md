@@ -17,8 +17,12 @@
 
 #### 开发
 
+使用 Node.js 26.x 和 pnpm 12.28.0。
+
 ```
-  npm i
-  npm start (启动开发)
+pnpm install --frozen-lockfile
+pnpm start
 ```
-访问 http://localhost:3000/example/index.html
+启动后访问 http://localhost:3000/example/index.html
+
+运行 `pnpm build` 构建生产文件，输出到 `dist/`。

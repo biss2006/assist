@@ -51,7 +51,6 @@ function generateWebConfig(isBrowser,input) {
                             "last 2 versions",
                             "ie 9-11"
                           ],
-                         // node: 8
                         },
                         corejs: 3, // 声明corejs版本
                         useBuiltIns: 'usage'
