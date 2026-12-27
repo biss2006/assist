@@ -1,114 +1,204 @@
-// Never inspect form values, editable regions or excluded subtrees.
+// All three reading modes share the same exclusions.
 const excluded = 'input,textarea,select,option,script,style,template,noscript,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"],[data-assist-private],[aria-hidden="true"],[hidden]'
 
-export function readableText(root, range, limit = Infinity) {
-  if (!root || root.closest(excluded) || root.isContentEditable) return ''
-  for (let el = root; el; el = el.parentElement) {
-    const style = getComputedStyle(el)
-    if (style.display === 'none' || style.visibility !== 'visible' ||
-        style.contentVisibility === 'hidden' || style.opacity === '0') return ''
-  }
-  const parts = []
-  let length = 0
-  function append(text) {
-    parts.push(text.slice(0, limit - length))
-    length += text.length
-  }
-  function visit(node) {
-    if (range && !range.intersectsNode(node)) return
-    if (node.nodeType === Node.TEXT_NODE) {
-      const start = range?.startContainer === node ? range.startOffset : 0
-      const end = range?.endContainer === node ? range.endOffset : node.length
-      append(node.data.slice(start, end))
-      return
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE || node.matches(excluded)) return
-    const style = getComputedStyle(node)
-    if (style.display === 'none' || style.visibility !== 'visible' || style.contentVisibility === 'hidden' || style.opacity === '0') return
-    if (!range) {
-      const name = node.getAttribute('aria-label') || (node.tagName === 'IMG' ? node.alt : '')
-      if (name && (node === root && Number.isFinite(limit) || node.matches('img,svg,button,a,[role="img"]'))) return append(name)
-    }
-    const block = !style.display.startsWith('inline') || node.tagName === 'BR'
-    if (block) parts.push(' ')
-    for (const child of node.childNodes) {
-      if (length >= limit) break
-      visit(child)
-    }
-    if (block) parts.push(' ')
-  }
-  visit(root)
-  return parts.join('').replace(/\s+/g, ' ').trim() || (!range ? root.title || '' : '')
+function visible(el) {
+  const style = getComputedStyle(el)
+  return !el.matches(excluded) && style.display !== 'none' && style.visibility === 'visible' &&
+    style.contentVisibility !== 'hidden' && style.opacity !== '0'
 }
 
-export function selectionText() {
-  const selection = window.getSelection()
-  if (!selection?.rangeCount || selection.isCollapsed) return ''
-  const range = selection.getRangeAt(0)
-  const node = range.commonAncestorContainer
-  return readableText(node.nodeType === 1 ? node : node.parentElement, range)
+function allowed(el) {
+  if (!el?.isConnected || el.isContentEditable) return false
+  for (; el; el = el.parentElement) if (!visible(el)) return false
+  return true
+}
+
+function* fragments(node, range, hover) {
+  if (range && !range.intersectsNode(node)) return
+  if (node.nodeType === Node.TEXT_NODE) {
+    const start = range?.startContainer === node ? range.startOffset : 0
+    const end = range?.endContainer === node ? range.endOffset : node.length
+    yield { text: node.data.slice(start,end), node, start }
+    return
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE || !visible(node)) return
+  const name = node.getAttribute('aria-label') || (node.tagName === 'IMG' ? node.alt : '')
+  if (!range && name && (hover || node.matches('img,svg,button,a,[role="img"]'))) {
+    yield { text:name, node }
+    return
+  }
+  const block = !getComputedStyle(node).display.startsWith('inline') || node.tagName === 'BR'
+  if (block) yield { text:' ' }
+  for (const child of node.childNodes) yield* fragments(child, range, false)
+  if (block) yield { text:' ' }
+}
+
+export function readableText(root, limit = 300) {
+  if (!allowed(root)) return ''
+  let result = ''
+  for (const {text} of fragments(root, null, true)) {
+    result += text.slice(0, limit - result.length)
+    if (result.length >= limit) break
+  }
+  return result.replace(/\s+/g,' ').trim() || root.title?.slice(0,limit) || ''
+}
+
+// Keep DOM offsets for CSS Highlights. Pull the next sentence only on demand.
+export function* sentences(root, range) {
+  if (range) {
+    const node = range.commonAncestorContainer
+    root = node.nodeType === 1 ? node : node.parentElement
+  }
+  if (!allowed(root)) return
+  let text = '', spans = []
+  for (const part of fragments(root, range, false)) {
+    let offset = part.start
+    for (const match of part.text.matchAll(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu)) {
+      const piece = match[0]
+      if (part.node && piece.trim()) {
+        const span = new Range()
+        if (part.node.nodeType === Node.TEXT_NODE) {
+          span.setStart(part.node, offset)
+          span.setEnd(part.node, offset + piece.length)
+        } else span.selectNodeContents(part.node)
+        spans.push(span)
+      }
+      offset += piece.length
+      text += piece
+      if (text.length >= 100 || /[。！？；!?]$/.test(piece)) {
+        if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans }
+        text = ''
+        spans = []
+      }
+    }
+  }
+  if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans }
 }
 
 export class Reader {
-  constructor(report, caption, signal) {
+  constructor(report, caption, signal, options) {
     this.report = report
     this.caption = caption
+    this.options = options
     this.synth = window.speechSynthesis
     this.synth?.addEventListener('voiceschanged', () => {
-      if (this.pending && this.voice()) this.pending()
+      if (this.pending && this.voices().length) this.pending()
     }, { signal })
   }
 
-  voice() {
-    const local = this.synth.getVoices().filter(v => v.localService && /^zh([-_]|$)/i.test(v.lang))
-    return local.find(v => /^zh[-_]CN$/i.test(v.lang)) || local[0]
+  voices() {
+    return (this.synth?.getVoices() || []).filter(v => v.localService && /^zh([-_]|$)/i.test(v.lang))
   }
 
-  stop() {
-    clearTimeout(this.timer)
-    this.pending = null
+  cancel() {
     if (this.current) {
       this.current = null
       this.synth.cancel()
     }
   }
 
-  read(text, rate) {
+  stop() {
+    clearTimeout(this.timer)
+    this.pending = null
+    this.cancel()
+    this.paused = false
+    this.queue = null
+    this.history = []
+    this.index = -1
+    CSS.highlights?.delete('assist-reading')
+  }
+
+  read(source) {
     this.stop()
-    if (!text) return this.report('没有可朗读的内容')
-    if (!this.synth || !window.SpeechSynthesisUtterance) return this.report('此浏览器不支持语音朗读')
-    const start = () => {
-      this.pending = null
-      clearTimeout(this.timer)
-      const voice = this.voice()
-      if (!voice) return this.report('未找到本地中文语音，请安装系统中文语音包')
-      const chunks = text.match(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu) || []
-      let index = 0
-      const next = () => {
-        if (index === chunks.length) {
-          this.current = null
-          return this.report('朗读结束')
-        }
-        const msg = new SpeechSynthesisUtterance(chunks[index++])
-        this.current = msg
-        msg.voice = voice
-        msg.lang = voice.lang
-        msg.rate = rate
-        this.caption(msg.text)
-        this.report('正在朗读')
-        msg.onend = () => { if (this.current === msg) next() }
-        msg.onerror = () => {
-          if (this.current !== msg) return
-          this.current = null
-          this.report('朗读失败，请检查系统语音设置')
-        }
-        this.synth.speak(msg)
+    this.queue = typeof source === 'string' ? sentencesOfText(source) : source
+    this.move(1)
+  }
+
+  move(delta) {
+    if (!this.queue || this.index + delta < 0) return
+    this.index += delta
+    if (!this.history[this.index]) {
+      const item = this.queue.next().value
+      if (!item) return this.finish(this.index ? '朗读结束' : '没有可朗读的内容')
+      this.history.push(item)
+      if (this.history.length > 50) {
+        this.history.shift()
+        this.index--
       }
-      next()
     }
-    if (this.voice()) return start()
-    this.pending = start
+    this.play()
+  }
+
+  finish(message) {
+    this.stop()
+    this.report(message)
+  }
+
+  pause() {
+    if (!this.queue) return
+    if (this.paused) return this.play()
+    this.cancel()
+    clearTimeout(this.timer)
+    this.pending = null
+    this.paused = true
+    this.report('已暂停')
+  }
+
+  play() {
+    this.cancel()
+    this.paused = false
+    clearTimeout(this.timer)
+    this.pending = null
+    if (!this.synth || !window.SpeechSynthesisUtterance) return this.finish('此浏览器不支持语音朗读')
+    if (this.voices().length) return this.speak()
+    this.pending = () => this.speak()
+    this.timer = setTimeout(this.pending, 1800)
     this.report('正在加载本地语音')
-    this.timer = setTimeout(start, 1800)
+  }
+
+  speak() {
+    clearTimeout(this.timer)
+    this.pending = null
+    const options = this.options()
+    const voices = this.voices()
+    const voice = voices.find(v => v.voiceURI === options.voice) ||
+      voices.find(v => /^zh[-_]CN$/i.test(v.lang)) || voices[0]
+    if (!voice) return this.finish('未找到本地中文语音，请安装系统中文语音包')
+    const { text, spans } = this.history[this.index]
+    if (spans.length) {
+      const elements = spans.map(r => r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement)
+      if (elements.some(el => !allowed(el)) || spans.some(r => r.collapsed && r.startContainer.nodeType !== 1)) {
+        return this.finish('正文已变化，请重新朗读')
+      }
+      if (CSS.highlights && window.Highlight) CSS.highlights.set('assist-reading', new Highlight(...spans))
+      if (options.follow) {
+        const rect = spans[0].getBoundingClientRect()
+        if (rect.top < 0 || rect.bottom > innerHeight * .7) {
+          elements[0].scrollIntoView({block:'center',behavior:'instant'})
+        }
+      }
+    }
+    const msg = new SpeechSynthesisUtterance(text)
+    this.current = msg
+    msg.voice = voice
+    msg.lang = voice.lang
+    msg.rate = options.rate
+    this.caption(text)
+    this.report('正在朗读')
+    msg.onend = () => {
+      if (this.current !== msg) return
+      this.current = null
+      this.move(1)
+    }
+    msg.onerror = () => {
+      if (this.current === msg) this.finish('朗读失败，请检查系统语音设置')
+    }
+    this.synth.speak(msg)
+  }
+}
+
+function* sentencesOfText(text) {
+  for (const [piece] of text.matchAll(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu)) {
+    yield { text:piece, spans:[] }
   }
 }

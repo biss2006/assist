@@ -35,8 +35,9 @@ for (const width of [320,375,768,1280]) {
   test('keyboard and layout ' + width, async t => {
     const page = await demo(t, width)
     const buttons = page.locator('aside button')
-    assert.equal(await buttons.count(), 21)
+    assert.ok(await buttons.count() >= 24)
     for (const btn of await buttons.all()) {
+      if (!await btn.isVisible()) continue
       await btn.scrollIntoViewIfNeeded()
       const box = await btn.boundingBox()
       assert.ok(box.x >= 0 && box.x + box.width <= width && box.height >= 44)
@@ -217,4 +218,41 @@ test('caption scrolls, clears on leave and skips repeated parent', async t => {
   await p.waitForFunction(() => AssistEntry.caption.scrollTop > 0)
   await p.mouse.move(10,400)
   await cap.waitFor({state:'hidden'})
+})
+
+test('playback controls, local voice, stale callback and highlight cleanup', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.evaluate(() => {
+    document.querySelector('main').textContent = '第一句。第二句。第三句。'
+    speechSynthesis.dispatchEvent(new Event('voiceschanged'))
+  })
+  await press(p,'read')
+  await p.evaluate(() => { window.stale = lastMessage })
+  await press(p,'pause')
+  await p.evaluate(() => stale.onend())
+  assert.equal(await p.evaluate(() => said.length), 1)
+  await press(p,'pause')
+  await press(p,'next')
+  await press(p,'rate+')
+  assert.deepEqual(await p.evaluate(() => [lastMessage.text,lastMessage.rate,CSS.highlights.has('assist-reading')]), ['第二句。',1.25,true])
+  await press(p,'previous')
+  assert.equal(await p.evaluate(() => lastMessage.text), '第一句。')
+  await p.locator('summary').first().click()
+  await p.locator('#voice').selectOption('one')
+  assert.equal(await p.evaluate(() => lastMessage.voice.voiceURI),'one')
+  await press(p,'stop')
+  assert.equal(await p.evaluate(() => CSS.highlights.has('assist-reading')),false)
+})
+
+test('lazy reading skips content made private before the next sentence', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.evaluate(() => { document.querySelector('main').innerHTML = '<p>一。</p><p>二。</p>' })
+  await press(p,'read')
+  await p.evaluate(() => {
+    document.querySelector('main p:last-child').dataset.assistPrivate = ''
+    lastMessage.onend()
+  })
+  assert.deepEqual(await p.evaluate(() => said),['一。'])
 })

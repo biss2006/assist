@@ -1,5 +1,5 @@
 import { defaults, load, save } from './settings.js'
-import { Reader, readableText, selectionText } from './reader.js'
+import { Reader, readableText, sentences } from './reader.js'
 import { effects, FontScale } from './effects.js'
 import { panel } from './panel.js'
 
@@ -48,13 +48,28 @@ export default class Assist {
     this.caption = root.getElementById('caption')
     this.reader = new Reader(msg => {
       this.status.textContent = msg
-      if (!this.reader.current && !this.reader.pending) this.continuous = false
+      if (!this.reader.queue) this.continuous = false
+      root.querySelector('[data-id=pause]').textContent = this.reader.paused ? '继续' : '暂停'
     }, text => {
       if (this.state.bigtext && this.continuous) {
         this.caption.textContent = text
         this.caption.scrollTop = 0
       }
-    }, this.events.signal)
+    }, this.events.signal, () => this.state)
+    const voices = root.querySelector('#voice')
+    const refreshVoices = () => {
+      voices.replaceChildren(new Option('自动选择本地中文语音',''))
+      for (const v of this.reader.voices()) voices.add(new Option(v.name, v.voiceURI))
+      voices.value = this.state.voice
+      if (voices.selectedIndex < 0) voices.selectedIndex = 0
+    }
+    refreshVoices()
+    if (this.reader.synth) this.on(this.reader.synth, 'voiceschanged', refreshVoices)
+    this.on(voices, 'change', () => {
+      this.state.voice = voices.value
+      if (this.reader.queue && !this.reader.paused) this.reader.play()
+      this.update()
+    })
     this.on(root, 'click', event => {
       const button = event.target.closest('button')
       if (button) this.action(button.dataset.id)
@@ -143,14 +158,14 @@ export default class Assist {
     }
     this.delay = setTimeout(() => {
       if (!target.isConnected) return
-      const text = readableText(target, null, 300)
+      const text = readableText(target)
       if (text && text === this.lastText) return
       this.lastText = text
       if (s.bigtext) {
         this.caption.textContent = text
         this.caption.scrollTop = 0
       }
-      if (s.hover && text) this.reader.read(text, s.rate)
+      if (s.hover && text) this.reader.read(text)
     }, 160)
   }
 
@@ -168,12 +183,15 @@ export default class Assist {
         this.stop()
         s.hover = false
         this.update()
-        const selected = !window.getSelection()?.isCollapsed
-        const text = selected ? selectionText() : readableText(document.querySelector(this.config.content))
-        this.continuous = !!text
-        this.reader.read(text, s.rate)
+        const selection = window.getSelection()
+        const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null
+        this.continuous = true
+        this.reader.read(sentences(document.querySelector(this.config.content), range))
         return
       }
+      case 'pause': return this.reader.pause()
+      case 'previous': return this.reader.move(-1)
+      case 'next': return this.reader.move(1)
       case 'stop':
         this.stop()
         s.hover = false
@@ -191,6 +209,7 @@ export default class Assist {
           const step = key === 'rate' ? .25 : .1
           const value = Math.round((s[key] + (id.endsWith('+') ? step : -step)) * 100) / 100
           s[key] = Math.min(2, Math.max(key === 'rate' ? .75 : 1, value))
+          if (key === 'rate' && this.reader.queue && !this.reader.paused) this.reader.play()
         }
       }
     }
@@ -244,12 +263,14 @@ export default class Assist {
     this.lastText = ''
     this.continuous = false
     this.reader?.stop()
+    if (this.root) this.root.querySelector('[data-id=pause]').textContent = '暂停'
     if (this.status) this.status.textContent = hint
   }
 
   reset() {
     this.stop()
     this.state = { ...defaults, show: this.state.show }
+    if (this.root) this.root.querySelector('#voice').value = ''
     if (this.caption) this.caption.textContent = ''
     this.update()
   }

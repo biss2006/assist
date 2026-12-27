@@ -13,6 +13,7 @@ export function effects(id, s) {
   if (s.links) rules.push(`${all}:is(a[href],a[href] *){color:#102d48!important;background:#ffe368!important;text-decoration:underline!important}`)
   if (s.spacing) rules.push(`${all}{line-height:1.85!important;letter-spacing:.1em!important;word-spacing:.2em!important}`)
   if (s.motion) rules.push(`${all},${all}::before,${all}::after{animation:none!important;transition:none!important}html{scroll-behavior:auto!important}`)
+  rules.push('::highlight(assist-reading){background-color:#ffdf55;color:#102d48}')
   return rules.join('\n')
 }
 

@@ -8,7 +8,7 @@
   const defaults = {
     show: false, zoom: 1, rate: 1, cursor: false, pointer: false, bigtext: false,
     hover: false, contrast: false, links: false, motion: false, spacing: false,
-    mask: false, left: false, font: 1
+    follow: false, voice: '', mask: false, left: false, font: 1
   };
 
   function save(key, state) {
@@ -26,6 +26,7 @@
         data.rate = data.speed === 'fast' ? 1.5 : 1;
         data.hover = data.audio && data.overead;
       }
+      if (typeof data.voice === 'string') state.voice = data.voice;
       for (const name in defaults) {
         if (typeof defaults[name] === 'boolean') state[name] = data[name] === true;
       }
@@ -40,118 +41,208 @@
     return state
   }
 
-  // Never inspect form values, editable regions or excluded subtrees.
+  // All three reading modes share the same exclusions.
   const excluded = 'input,textarea,select,option,script,style,template,noscript,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"],[data-assist-private],[aria-hidden="true"],[hidden]';
 
-  function readableText(root, range, limit = Infinity) {
-    if (!root || root.closest(excluded) || root.isContentEditable) return ''
-    for (let el = root; el; el = el.parentElement) {
-      const style = getComputedStyle(el);
-      if (style.display === 'none' || style.visibility !== 'visible' ||
-          style.contentVisibility === 'hidden' || style.opacity === '0') return ''
-    }
-    const parts = [];
-    let length = 0;
-    function append(text) {
-      parts.push(text.slice(0, limit - length));
-      length += text.length;
-    }
-    function visit(node) {
-      if (range && !range.intersectsNode(node)) return
-      if (node.nodeType === Node.TEXT_NODE) {
-        const start = range?.startContainer === node ? range.startOffset : 0;
-        const end = range?.endContainer === node ? range.endOffset : node.length;
-        append(node.data.slice(start, end));
-        return
-      }
-      if (node.nodeType !== Node.ELEMENT_NODE || node.matches(excluded)) return
-      const style = getComputedStyle(node);
-      if (style.display === 'none' || style.visibility !== 'visible' || style.contentVisibility === 'hidden' || style.opacity === '0') return
-      if (!range) {
-        const name = node.getAttribute('aria-label') || (node.tagName === 'IMG' ? node.alt : '');
-        if (name && (node === root && Number.isFinite(limit) || node.matches('img,svg,button,a,[role="img"]'))) return append(name)
-      }
-      const block = !style.display.startsWith('inline') || node.tagName === 'BR';
-      if (block) parts.push(' ');
-      for (const child of node.childNodes) {
-        if (length >= limit) break
-        visit(child);
-      }
-      if (block) parts.push(' ');
-    }
-    visit(root);
-    return parts.join('').replace(/\s+/g, ' ').trim() || (!range ? root.title || '' : '')
+  function visible(el) {
+    const style = getComputedStyle(el);
+    return !el.matches(excluded) && style.display !== 'none' && style.visibility === 'visible' &&
+      style.contentVisibility !== 'hidden' && style.opacity !== '0'
   }
 
-  function selectionText() {
-    const selection = window.getSelection();
-    if (!selection?.rangeCount || selection.isCollapsed) return ''
-    const range = selection.getRangeAt(0);
-    const node = range.commonAncestorContainer;
-    return readableText(node.nodeType === 1 ? node : node.parentElement, range)
+  function allowed(el) {
+    if (!el?.isConnected || el.isContentEditable) return false
+    for (; el; el = el.parentElement) if (!visible(el)) return false
+    return true
+  }
+
+  function* fragments(node, range, hover) {
+    if (range && !range.intersectsNode(node)) return
+    if (node.nodeType === Node.TEXT_NODE) {
+      const start = range?.startContainer === node ? range.startOffset : 0;
+      const end = range?.endContainer === node ? range.endOffset : node.length;
+      yield { text: node.data.slice(start,end), node, start };
+      return
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE || !visible(node)) return
+    const name = node.getAttribute('aria-label') || (node.tagName === 'IMG' ? node.alt : '');
+    if (!range && name && (hover || node.matches('img,svg,button,a,[role="img"]'))) {
+      yield { text:name, node };
+      return
+    }
+    const block = !getComputedStyle(node).display.startsWith('inline') || node.tagName === 'BR';
+    if (block) yield { text:' ' };
+    for (const child of node.childNodes) yield* fragments(child, range, false);
+    if (block) yield { text:' ' };
+  }
+
+  function readableText(root, limit = 300) {
+    if (!allowed(root)) return ''
+    let result = '';
+    for (const {text} of fragments(root, null, true)) {
+      result += text.slice(0, limit - result.length);
+      if (result.length >= limit) break
+    }
+    return result.replace(/\s+/g,' ').trim() || root.title?.slice(0,limit) || ''
+  }
+
+  // Keep DOM offsets for CSS Highlights. Pull the next sentence only on demand.
+  function* sentences(root, range) {
+    if (range) {
+      const node = range.commonAncestorContainer;
+      root = node.nodeType === 1 ? node : node.parentElement;
+    }
+    if (!allowed(root)) return
+    let text = '', spans = [];
+    for (const part of fragments(root, range, false)) {
+      let offset = part.start;
+      for (const match of part.text.matchAll(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu)) {
+        const piece = match[0];
+        if (part.node && piece.trim()) {
+          const span = new Range();
+          if (part.node.nodeType === Node.TEXT_NODE) {
+            span.setStart(part.node, offset);
+            span.setEnd(part.node, offset + piece.length);
+          } else span.selectNodeContents(part.node);
+          spans.push(span);
+        }
+        offset += piece.length;
+        text += piece;
+        if (text.length >= 100 || /[。！？；!?]$/.test(piece)) {
+          if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans };
+          text = '';
+          spans = [];
+        }
+      }
+    }
+    if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans };
   }
 
   class Reader {
-    constructor(report, caption, signal) {
+    constructor(report, caption, signal, options) {
       this.report = report;
       this.caption = caption;
+      this.options = options;
       this.synth = window.speechSynthesis;
       this.synth?.addEventListener('voiceschanged', () => {
-        if (this.pending && this.voice()) this.pending();
+        if (this.pending && this.voices().length) this.pending();
       }, { signal });
     }
 
-    voice() {
-      const local = this.synth.getVoices().filter(v => v.localService && /^zh([-_]|$)/i.test(v.lang));
-      return local.find(v => /^zh[-_]CN$/i.test(v.lang)) || local[0]
+    voices() {
+      return (this.synth?.getVoices() || []).filter(v => v.localService && /^zh([-_]|$)/i.test(v.lang))
     }
 
-    stop() {
-      clearTimeout(this.timer);
-      this.pending = null;
+    cancel() {
       if (this.current) {
         this.current = null;
         this.synth.cancel();
       }
     }
 
-    read(text, rate) {
+    stop() {
+      clearTimeout(this.timer);
+      this.pending = null;
+      this.cancel();
+      this.paused = false;
+      this.queue = null;
+      this.history = [];
+      this.index = -1;
+      CSS.highlights?.delete('assist-reading');
+    }
+
+    read(source) {
       this.stop();
-      if (!text) return this.report('没有可朗读的内容')
-      if (!this.synth || !window.SpeechSynthesisUtterance) return this.report('此浏览器不支持语音朗读')
-      const start = () => {
-        this.pending = null;
-        clearTimeout(this.timer);
-        const voice = this.voice();
-        if (!voice) return this.report('未找到本地中文语音，请安装系统中文语音包')
-        const chunks = text.match(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu) || [];
-        let index = 0;
-        const next = () => {
-          if (index === chunks.length) {
-            this.current = null;
-            return this.report('朗读结束')
-          }
-          const msg = new SpeechSynthesisUtterance(chunks[index++]);
-          this.current = msg;
-          msg.voice = voice;
-          msg.lang = voice.lang;
-          msg.rate = rate;
-          this.caption(msg.text);
-          this.report('正在朗读');
-          msg.onend = () => { if (this.current === msg) next(); };
-          msg.onerror = () => {
-            if (this.current !== msg) return
-            this.current = null;
-            this.report('朗读失败，请检查系统语音设置');
-          };
-          this.synth.speak(msg);
-        };
-        next();
-      };
-      if (this.voice()) return start()
-      this.pending = start;
+      this.queue = typeof source === 'string' ? sentencesOfText(source) : source;
+      this.move(1);
+    }
+
+    move(delta) {
+      if (!this.queue || this.index + delta < 0) return
+      this.index += delta;
+      if (!this.history[this.index]) {
+        const item = this.queue.next().value;
+        if (!item) return this.finish(this.index ? '朗读结束' : '没有可朗读的内容')
+        this.history.push(item);
+        if (this.history.length > 50) {
+          this.history.shift();
+          this.index--;
+        }
+      }
+      this.play();
+    }
+
+    finish(message) {
+      this.stop();
+      this.report(message);
+    }
+
+    pause() {
+      if (!this.queue) return
+      if (this.paused) return this.play()
+      this.cancel();
+      clearTimeout(this.timer);
+      this.pending = null;
+      this.paused = true;
+      this.report('已暂停');
+    }
+
+    play() {
+      this.cancel();
+      this.paused = false;
+      clearTimeout(this.timer);
+      this.pending = null;
+      if (!this.synth || !window.SpeechSynthesisUtterance) return this.finish('此浏览器不支持语音朗读')
+      if (this.voices().length) return this.speak()
+      this.pending = () => this.speak();
+      this.timer = setTimeout(this.pending, 1800);
       this.report('正在加载本地语音');
-      this.timer = setTimeout(start, 1800);
+    }
+
+    speak() {
+      clearTimeout(this.timer);
+      this.pending = null;
+      const options = this.options();
+      const voices = this.voices();
+      const voice = voices.find(v => v.voiceURI === options.voice) ||
+        voices.find(v => /^zh[-_]CN$/i.test(v.lang)) || voices[0];
+      if (!voice) return this.finish('未找到本地中文语音，请安装系统中文语音包')
+      const { text, spans } = this.history[this.index];
+      if (spans.length) {
+        const elements = spans.map(r => r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement);
+        if (elements.some(el => !allowed(el)) || spans.some(r => r.collapsed && r.startContainer.nodeType !== 1)) {
+          return this.finish('正文已变化，请重新朗读')
+        }
+        if (CSS.highlights && window.Highlight) CSS.highlights.set('assist-reading', new Highlight(...spans));
+        if (options.follow) {
+          const rect = spans[0].getBoundingClientRect();
+          if (rect.top < 0 || rect.bottom > innerHeight * .7) {
+            elements[0].scrollIntoView({block:'center',behavior:'instant'});
+          }
+        }
+      }
+      const msg = new SpeechSynthesisUtterance(text);
+      this.current = msg;
+      msg.voice = voice;
+      msg.lang = voice.lang;
+      msg.rate = options.rate;
+      this.caption(text);
+      this.report('正在朗读');
+      msg.onend = () => {
+        if (this.current !== msg) return
+        this.current = null;
+        this.move(1);
+      };
+      msg.onerror = () => {
+        if (this.current === msg) this.finish('朗读失败，请检查系统语音设置');
+      };
+      this.synth.speak(msg);
+    }
+  }
+
+  function* sentencesOfText(text) {
+    for (const [piece] of text.matchAll(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu)) {
+      yield { text:piece, spans:[] };
     }
   }
 
@@ -170,6 +261,7 @@
     if (s.links) rules.push(`${all}:is(a[href],a[href] *){color:#102d48!important;background:#ffe368!important;text-decoration:underline!important}`);
     if (s.spacing) rules.push(`${all}{line-height:1.85!important;letter-spacing:.1em!important;word-spacing:.2em!important}`);
     if (s.motion) rules.push(`${all},${all}::before,${all}::after{animation:none!important;transition:none!important}html{scroll-behavior:auto!important}`);
+    rules.push('::highlight(assist-reading){background-color:#ffdf55;color:#102d48}');
     return rules.join('\n')
   }
 
@@ -219,7 +311,7 @@
     }
   }
 
-  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid transparent; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\nbutton:focus-visible { outline: 3px solid #ed8900; outline-offset: 1px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - 55px); height: 110px; width: 100%; box-shadow: 0 0 0 150vmax #06172aad; border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n";
+  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid transparent; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\nbutton:focus-visible { outline: 3px solid #ed8900; outline-offset: 1px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - 55px); height: 110px; width: 100%; box-shadow: 0 0 0 150vmax #06172aad; border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n\n.playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }\nsummary { padding: 10px 0; cursor: pointer; font-weight: 600 }\nselect, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }\nselect { border: 1px solid #7893a5; color: var(--ink); background: white; border-radius: 6px }\n\r\n";
 
   const icons = {
     read: 'M5 4l14 8-14 8z',
@@ -258,6 +350,15 @@
       <section>
         <div class="grid">${button('read','朗读选区或正文')}${button('stop','停止')}</div>
         <div role="status"></div>
+        <div class="playback">
+          <button type="button" data-id="previous">上一句</button>
+          <button type="button" data-id="pause">暂停</button>
+          <button type="button" data-id="next">下一句</button>
+        </div>
+        <details><summary>语音设置</summary>
+          <select id="voice" aria-label="本地中文语音"></select>
+          <button type="button" data-id="follow" aria-pressed="false">跟随朗读滚动</button>
+        </details>
         ${step('rate','语速')}${step('zoom','页面缩放')}${step('font','字号')}
         <div class="tools">
         ${Object.entries({hover:'指读',bigtext:'大字幕',mask:'阅读遮罩',pointer:'十字线',
@@ -315,13 +416,28 @@
       this.caption = root.getElementById('caption');
       this.reader = new Reader(msg => {
         this.status.textContent = msg;
-        if (!this.reader.current && !this.reader.pending) this.continuous = false;
+        if (!this.reader.queue) this.continuous = false;
+        root.querySelector('[data-id=pause]').textContent = this.reader.paused ? '继续' : '暂停';
       }, text => {
         if (this.state.bigtext && this.continuous) {
           this.caption.textContent = text;
           this.caption.scrollTop = 0;
         }
-      }, this.events.signal);
+      }, this.events.signal, () => this.state);
+      const voices = root.querySelector('#voice');
+      const refreshVoices = () => {
+        voices.replaceChildren(new Option('自动选择本地中文语音',''));
+        for (const v of this.reader.voices()) voices.add(new Option(v.name, v.voiceURI));
+        voices.value = this.state.voice;
+        if (voices.selectedIndex < 0) voices.selectedIndex = 0;
+      };
+      refreshVoices();
+      if (this.reader.synth) this.on(this.reader.synth, 'voiceschanged', refreshVoices);
+      this.on(voices, 'change', () => {
+        this.state.voice = voices.value;
+        if (this.reader.queue && !this.reader.paused) this.reader.play();
+        this.update();
+      });
       this.on(root, 'click', event => {
         const button = event.target.closest('button');
         if (button) this.action(button.dataset.id);
@@ -410,14 +526,14 @@
       }
       this.delay = setTimeout(() => {
         if (!target.isConnected) return
-        const text = readableText(target, null, 300);
+        const text = readableText(target);
         if (text && text === this.lastText) return
         this.lastText = text;
         if (s.bigtext) {
           this.caption.textContent = text;
           this.caption.scrollTop = 0;
         }
-        if (s.hover && text) this.reader.read(text, s.rate);
+        if (s.hover && text) this.reader.read(text);
       }, 160);
     }
 
@@ -435,12 +551,15 @@
           this.stop();
           s.hover = false;
           this.update();
-          const selected = !window.getSelection()?.isCollapsed;
-          const text = selected ? selectionText() : readableText(document.querySelector(this.config.content));
-          this.continuous = !!text;
-          this.reader.read(text, s.rate);
+          const selection = window.getSelection();
+          const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
+          this.continuous = true;
+          this.reader.read(sentences(document.querySelector(this.config.content), range));
           return
         }
+        case 'pause': return this.reader.pause()
+        case 'previous': return this.reader.move(-1)
+        case 'next': return this.reader.move(1)
         case 'stop':
           this.stop();
           s.hover = false;
@@ -458,6 +577,7 @@
             const step = key === 'rate' ? .25 : .1;
             const value = Math.round((s[key] + (id.endsWith('+') ? step : -step)) * 100) / 100;
             s[key] = Math.min(2, Math.max(key === 'rate' ? .75 : 1, value));
+            if (key === 'rate' && this.reader.queue && !this.reader.paused) this.reader.play();
           }
         }
       }
@@ -511,12 +631,14 @@
       this.lastText = '';
       this.continuous = false;
       this.reader?.stop();
+      if (this.root) this.root.querySelector('[data-id=pause]').textContent = '暂停';
       if (this.status) this.status.textContent = hint;
     }
 
     reset() {
       this.stop();
       this.state = { ...defaults, show: this.state.show };
+      if (this.root) this.root.querySelector('#voice').value = '';
       if (this.caption) this.caption.textContent = '';
       this.update();
     }

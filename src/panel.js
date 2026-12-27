@@ -37,6 +37,15 @@ export function panel(root) {
       <section>
         <div class="grid">${button('read','朗读选区或正文')}${button('stop','停止')}</div>
         <div role="status"></div>
+        <div class="playback">
+          <button type="button" data-id="previous">上一句</button>
+          <button type="button" data-id="pause">暂停</button>
+          <button type="button" data-id="next">下一句</button>
+        </div>
+        <details><summary>语音设置</summary>
+          <select id="voice" aria-label="本地中文语音"></select>
+          <button type="button" data-id="follow" aria-pressed="false">跟随朗读滚动</button>
+        </details>
         ${step('rate','语速')}${step('zoom','页面缩放')}${step('font','字号')}
         <div class="tools">
         ${Object.entries({hover:'指读',bigtext:'大字幕',mask:'阅读遮罩',pointer:'十字线',

@@ -1,7 +1,7 @@
 export const defaults = {
   show: false, zoom: 1, rate: 1, cursor: false, pointer: false, bigtext: false,
   hover: false, contrast: false, links: false, motion: false, spacing: false,
-  mask: false, left: false, font: 1
+  follow: false, voice: '', mask: false, left: false, font: 1
 }
 
 export function save(key, state) {
@@ -19,6 +19,7 @@ export function load(key) {
       data.rate = data.speed === 'fast' ? 1.5 : 1
       data.hover = data.audio && data.overead
     }
+    if (typeof data.voice === 'string') state.voice = data.voice
     for (const name in defaults) {
       if (typeof defaults[name] === 'boolean') state[name] = data[name] === true
     }
