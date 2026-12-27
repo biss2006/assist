@@ -1,0 +1,75 @@
+name: CI report
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+
+# Serialize push and PR reports for the same head without cancelling either.
+concurrency:
+  group: ci-report-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      # Use only GitHub API metadata. Never check out PR code or load artifacts here.
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const run = context.payload.workflow_run
+            const source = run.head_repository
+            if (!source || !['push', 'pull_request'].includes(run.event)) return
+            const repo = context.repo
+            const { pulls, issues, actions } = github.rest
+            const prs = await github.paginate(pulls.list, {
+              ...repo, state: 'open', head: source.owner.login + ':' + run.head_branch, per_page: 100
+            })
+            // Fork runs may have no linked PR metadata. Only infer an unambiguous match.
+            const matches = prs.filter(pr => pr.head.repo?.id === source.id && pr.head.sha === run.head_sha)
+            const targets = run.event === 'push' ? matches : matches.filter(pr =>
+              run.pull_requests.length ? run.pull_requests.some(ref => ref.number === pr.number) : matches.length === 1)
+            if (!targets.length) return
+
+            const jobs = await github.paginate(actions.listJobsForWorkflowRunAttempt, {
+              ...repo, run_id: run.id, attempt_number: run.run_attempt, per_page: 100
+            })
+            const marker = '<!-- assist-ci -->'
+            const sha = run.head_sha
+            const summary = ['chromium', 'firefox', 'webkit'].map(browser => {
+              const job = jobs.find(j => j.name === 'Test (' + browser + ')')
+              return job ? '[' + job.conclusion + '](' + job.html_url + ')' : '—'
+            })
+            const labels = { push: '分支推送', pull_request: 'PR 合并检查' }
+            for (const pr of targets) {
+              const args = { ...repo, issue_number: pr.number }
+              const comments = await github.paginate(issues.listComments, { ...args, per_page: 100 })
+              const previous = comments.find(c => c.user?.login === 'github-actions[bot]' &&
+                c.body?.startsWith(marker))
+              const header = marker + '\n### CI · `' + sha.slice(0, 12) + '`'
+              const lines = previous?.body.startsWith(header) ? previous.body.split('\n') : []
+              const rows = Object.keys(labels).map(event => {
+                const prefix = '| ' + labels[event] + ' | '
+                return lines.find(line => line.startsWith(prefix))
+              })
+              const index = Object.keys(labels).indexOf(run.event)
+              const lastRun = Number(rows[index]?.match(/actions\/runs\/(\d+)/)?.[1])
+              if (lastRun > run.id) continue
+              rows[index] = '| ' + labels[run.event] + ' | [' + run.conclusion + '](' +
+                run.html_url + ') | ' + summary.join(' | ') + ' |'
+              const body = [header, '', '| 检查 | 结果 | Chromium | Firefox | WebKit |',
+                '| --- | --- | --- | --- | --- |', ...rows.filter(Boolean)].join('\n')
+              const { data: current } = await pulls.get({ ...repo, pull_number: pr.number })
+              if (current.state !== 'open' || current.head.sha !== sha) continue
+              if (previous) {
+                await issues.updateComment({ ...repo, comment_id: previous.id, body })
+              } else {
+                await issues.createComment({ ...args, body })
+              }
+            }
