@@ -25,7 +25,7 @@ pnpm start
 </script>
 ```
 
-namespace 必须以英文字母开头，仅包含字母、数字、下划线、连字符。它也是容器 ID 和存储键。content 为正文 CSS 选择器，默认 main,article。每页挂载一个实例。若正文不存在会提示没有可朗读的内容，业务页应标记私密区域。
+namespace 必须以英文字母开头，仅包含字母、数字、下划线、连字符。它也是容器 ID 和存储键。content 为可选的正文 CSS 选择器，省略时自动识别。每页挂载一个实例。若正文不存在会提示没有可朗读的内容，业务页应标记私密区域。
 
 ## 悬浮入口
 
@@ -84,3 +84,30 @@ release/ 已忽略，不会自动上传。仓库中的 dist/ 与源码一同提�
 
 - 推送到 main 或提交 Pull Request 时运行 CI，分别执行 Chromium、Firefox 和 WebKit（对应 Safari 内核）回归测试。本地可用 `pnpm run test:webkit` 复测。
 - 推送形如 `v0.1.0` 的标签时运行 Publish：校验标签与 package.json 版本一致，完成三套浏览器测试后生成产物，并以 GitHub Release 形式发布 assist.js、assist-entry.js 和 manifest.json。标签必须带 `v` 前缀。
+
+## 框架接入与验证范围
+
+- **Astro** 将脚本放到 `public/assist-entry.js`，公共布局中使用 `<script is:inline defer src="/assist-entry.js"></script>`。部署在子路径时请加上站点前缀。已用 Astro 6 ClientRouter 验证前进、返回、脚本重复执行和字体恢复。
+- **Hexo** 将脚本放在 `source/js/assist-entry.js`，EJS 布局中使用 `<script defer src="<%- url_for('/js/assist-entry.js') %>"></script>`。已用 Hexo 8 和 EJS 渲染 Markdown 验证正文朗读。PJAX 测试使用原生 document 事件模拟，未覆盖所有主题或仅由 jQuery 分发的事件。
+- **React 和 Vue** 建议将自动入口放在应用根节点外。已验证 React 19 和 Vue 3 组件更新、字号放大及退出恢复。手动创建实例的应用仍应在卸载时调用 destroy()。未覆盖 SSR 水合或所有组件库。
+
+重复执行自动入口会返回原实例，保留首次配置和事件订阅。工具条监测 html、head、body 下的直接子节点变化，重新挂载被移除的宿主或样式。监听 astro:before-swap 和 pjax:send 停止旧朗读，在 astro:page-load、pjax:end 和 pjax:complete 后重新检查入口。主动 destroy() 会关闭恢复机制。
+
+选区优先于正文。配置 `content` 后只查找该选择器的首个匹配元素，选择器无效、未匹配或目标不可读时停止。省略时依次查找以下各组中首个可见且未被排除的容器。
+
+1. `[data-assist-content]`
+2. `.post-content, .post-body, .entry-content, .vp-doc, .theme-doc-markdown, .markdown-body, [itemprop="articleBody"]`
+3. `main, [role="main"], article`
+
+自动模式略过导航、侧栏、#comments、.comments-area 和 [data-assist-skip]。不会回退到整个 body。使用自定义选择器或选区时仍保留私密区域过滤。
+
+### 本地框架测试
+
+在仓库根目录安装项目依赖和 Chromium 后执行以下命令。框架依赖仅用于测试站点，不进入工具条包。
+
+```sh
+pnpm build
+cd tests/frameworks
+npm ci --ignore-scripts
+npm test
+```

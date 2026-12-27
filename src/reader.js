@@ -22,7 +22,27 @@ function allowed(el, checked) {
   return true
 }
 
-function* fragments(node, range, hover) {
+const secondary = 'nav,aside,[role="navigation"],[role="complementary"],#comments,.comments-area,[data-assist-skip]'
+const bodySelectors = [
+  '[data-assist-content]',
+  '.post-content,.post-body,.entry-content,.vp-doc,.theme-doc-markdown,.markdown-body,[itemprop="articleBody"]',
+  'main,[role="main"],article'
+]
+
+function readingRoot(selector) {
+  if (selector !== undefined) {
+    try { return document.querySelector(selector) }
+    catch { return null }
+  }
+  for (const group of bodySelectors) {
+    for (const el of document.querySelectorAll(group)) {
+      if (!el.closest(secondary) && allowed(el)) return el
+    }
+  }
+  return null
+}
+
+function* fragments(node, range, hover, auto = false) {
   if (range && !range.intersectsNode(node)) return
   if (node.nodeType === Node.TEXT_NODE) {
     const start = range?.startContainer === node ? range.startOffset : 0
@@ -31,6 +51,7 @@ function* fragments(node, range, hover) {
     return
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return
+  if (auto && node.matches(secondary)) return
   const style = visibleStyle(node)
   if (!style) return
   const name = accessibleName(node)
@@ -40,7 +61,7 @@ function* fragments(node, range, hover) {
   }
   const block = !style.display.startsWith('inline') || node.tagName === 'BR'
   if (block) yield { text:' ' }
-  for (const child of node.childNodes) yield* fragments(child, range, false)
+  for (const child of node.childNodes) yield* fragments(child, range, false, auto)
   if (block) yield { text:' ' }
 }
 
@@ -56,14 +77,16 @@ export function readableText(root, limit = 300) {
 }
 
 // Keep DOM offsets for CSS Highlights. Pull the next sentence only on demand.
-export function* sentences(root, range) {
+export function* sentences(selector, range) {
+  let root
+  const auto = !range && selector === undefined
   if (range) {
     const node = range.commonAncestorContainer
     root = node.nodeType === 1 ? node : node.parentElement
-  }
+  } else root = readingRoot(selector)
   if (!allowed(root)) return
   let text = '', spans = []
-  for (const part of fragments(root, range, false)) {
+  for (const part of fragments(root, range, false, auto)) {
     let offset = part.start
     for (const match of part.text.matchAll(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu)) {
       const piece = match[0]
