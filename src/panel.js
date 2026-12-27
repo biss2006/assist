@@ -33,7 +33,7 @@ export function panel(root) {
     <div id="mask" hidden></div><div id="lines" hidden></div>
     <div id="caption" tabindex="0" role="region" aria-label="大字幕" hidden></div>
     <aside aria-label="无障碍阅读" hidden>
-      <header><strong>无障碍阅读</strong>${button('collapse','收起')}${button('close','退出')}</header>
+      <header><strong title="拖动调整面板位置">无障碍阅读</strong>${button('collapse','收起')}${button('close','退出')}</header>
       <section>
         <div class="grid">${button('read','朗读选区或正文')}${button('stop','停止')}</div>
         <div role="status"></div>
@@ -52,6 +52,7 @@ export function panel(root) {
           cursor:'大鼠标',spacing:'宽间距',contrast:'高对比度',links:'突出链接',motion:'减少动画',left:'左侧停靠'})
           .map(([id,label]) => button(id,label,true)).join('')}
         </div>
+        <details id="custom"></details>
       </section>
       <footer>${button('reset','恢复默认')}</footer>
     </aside>

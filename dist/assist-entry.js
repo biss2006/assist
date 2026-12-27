@@ -5,9 +5,101 @@
   (global = typeof globalThis !== 'undefined' ? globalThis : global || self, global.AssistEntry = factory());
 })(this, (function () { 'use strict';
 
+  const palettes = {
+    dark: ['黑底白字','#000','#fff'],
+    yellow: ['黑底黄字','#000','#ffed69'],
+    light: ['白底黑字','#fff','#000'],
+    soft: ['柔和绿底','#e4f1df','#183527']
+  };
+
+  const ranges = {
+    line: ['行距', 1, 3, .05, '倍','spacing'],
+    letter: ['字距', 0, .4, .01, 'em','spacing'],
+    band: ['遮罩开口', 50, 300, 10, 'px','mask'],
+    shade: ['遮罩深度', 10, 90, 5, '%','mask'],
+    captionSize: ['字幕字号', 20, 60, 2, 'px','bigtext']
+  };
+
+  function preferences(app) {
+    const root = app.root;
+    const group = root.querySelector('#custom');
+    group.innerHTML = `<summary>显示设置</summary>
+    <label>对比配色<select name="palette">${Object.entries(palettes).map(([k,[name]]) =>
+      `<option value="${k}">${name}</option>`).join('')}</select></label>
+    ${Object.entries(ranges).map(([key,[name,min,max,step]]) =>
+      `<label>${name}<output></output><input type="range" name="${key}" min="${min}" max="${max}" step="${step}"></label>`).join('')}
+    <label>字幕位置<select name="captionTop"><option value="false">底部</option><option value="true">顶部</option></select></label>
+    <label>字幕背景<select name="captionLight"><option value="false">深蓝底白字</option><option value="true">白底黑字</option></select></label>`;
+    app.on(group, 'input', e => {
+      const {name,value} = e.target;
+      const s = app.state;
+      if (ranges[name]) {
+        s[name] = Number(value);
+        s[ranges[name][5]] = true;
+      } else if (name === 'palette') {
+        s.palette = value;
+        s.contrast = true;
+      } else {
+        s[name] = value === 'true';
+        s.bigtext = true;
+      }
+      app.update();
+    });
+
+    const panel = root.querySelector('aside');
+    const handle = root.querySelector('strong');
+    let drag;
+    const position = () => {
+      const {x,y} = app.state;
+      if (x < 0 || y < 0) {
+        panel.style.removeProperty('left');
+        panel.style.removeProperty('right');
+        panel.style.removeProperty('top');
+        return
+      }
+      panel.style.right = 'auto';
+      panel.style.left = 'clamp(0px,' + x + 'px,100% - ' + panel.offsetWidth + 'px)';
+      panel.style.top = Math.max(0,Math.min(y,innerHeight - panel.offsetHeight)) + 'px';
+    };
+    app.on(handle, 'pointerdown', e => {
+      if (e.button !== 0) return
+      drag = { x:e.clientX - panel.offsetLeft, y:e.clientY - panel.offsetTop };
+      handle.setPointerCapture(e.pointerId);
+    });
+    app.on(handle, 'pointermove', e => {
+      if (!drag || !handle.hasPointerCapture(e.pointerId)) return
+      app.state.x = Math.max(0,Math.min(e.clientX - drag.x,innerWidth - panel.offsetWidth));
+      app.state.y = Math.max(0,Math.min(e.clientY - drag.y,innerHeight - panel.offsetHeight));
+      position();
+    });
+    app.on(handle, 'lostpointercapture', () => {
+      drag = null;
+      app.update();
+    });
+    const observer = new ResizeObserver(position);
+    observer.observe(panel);
+    app.on(window, 'resize', position);
+    app.on(app.events.signal, 'abort', () => observer.disconnect());
+    return s => {
+      group.querySelectorAll('input,select').forEach(el => {
+        el.value = s[el.name];
+        if (el.type === 'range') el.previousElementSibling.value = el.value + ranges[el.name][4];
+      });
+      const mask = root.getElementById('mask');
+      mask.style.setProperty('--height', s.band + 'px');
+      mask.style.setProperty('--shade', s.shade + '%');
+      app.caption.style.fontSize = s.captionSize + 'px';
+      app.caption.classList.toggle('top', s.captionTop);
+      app.caption.classList.toggle('light', s.captionLight);
+      position();
+    }
+  }
+
   const defaults = {
     show: false, zoom: 1, rate: 1, cursor: false, pointer: false, bigtext: false,
     hover: false, contrast: false, links: false, motion: false, spacing: false,
+    line: 1.85, letter: .1, band: 110, shade: 65, captionSize: 32, captionTop: false,
+    captionLight: false, palette: 'dark', x: -1, y: -1,
     follow: false, voice: '', mask: false, left: false, font: 1
   };
 
@@ -26,6 +118,11 @@
         data.rate = data.speed === 'fast' ? 1.5 : 1;
         data.hover = data.audio && data.overead;
       }
+      if (Object.hasOwn(palettes,data.palette)) state.palette = data.palette;
+      for (const [key,[,min,max]] of Object.entries(ranges)) {
+        if (Number.isFinite(data[key]) && data[key] >= min && data[key] <= max) state[key] = data[key];
+      }
+      for (const key of ['x','y']) if (Number.isInteger(data[key]) && data[key] >= 0) state[key] = data[key];
       if (typeof data.voice === 'string') state.voice = data.voice;
       for (const name in defaults) {
         if (typeof defaults[name] === 'boolean') state[name] = data[name] === true;
@@ -256,10 +353,11 @@
     const rules = [`.${id}-hide,.qunar-assist-hide {display:none!important}`];
     if (s.zoom !== 1) rules.push(`${page}{zoom:${s.zoom}!important}`);
     if (s.cursor) rules.push(`${all}{cursor:url("data:image/svg+xml,${arrow}") 4 3,auto!important}`);
-    if (s.contrast) rules.push(`html,body,${all}{background-color:#000!important;color:#fff!important;text-shadow:none!important;border-color:#fff!important}
-    ${all}:is(a,a *){color:#ffed69!important}`);
+    const [,bg,fg] = palettes[s.palette];
+    if (s.contrast) rules.push(`html,body,${all}{background-color:${bg}!important;color:${fg}!important;text-shadow:none!important;border-color:${fg}!important}
+    ${all}:is(a,a *){color:${bg === '#000' ? '#ffed69' : '#003b8e'}!important;text-decoration:underline!important}`);
     if (s.links) rules.push(`${all}:is(a[href],a[href] *){color:#102d48!important;background:#ffe368!important;text-decoration:underline!important}`);
-    if (s.spacing) rules.push(`${all}{line-height:1.85!important;letter-spacing:.1em!important;word-spacing:.2em!important}`);
+    if (s.spacing) rules.push(`${all}{line-height:${s.line}!important;letter-spacing:${s.letter}em!important;word-spacing:.2em!important}`);
     if (s.motion) rules.push(`${all},${all}::before,${all}::after{animation:none!important;transition:none!important}html{scroll-behavior:auto!important}`);
     rules.push('::highlight(assist-reading){background-color:#ffdf55;color:#102d48}');
     return rules.join('\n')
@@ -311,7 +409,7 @@
     }
   }
 
-  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid transparent; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\nbutton:focus-visible { outline: 3px solid #ed8900; outline-offset: 1px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - 55px); height: 110px; width: 100%; box-shadow: 0 0 0 150vmax #06172aad; border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n\n.playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }\nsummary { padding: 10px 0; cursor: pointer; font-weight: 600 }\nselect, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }\nselect { border: 1px solid #7893a5; color: var(--ink); background: white; border-radius: 6px }\n\r\n";
+  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { cursor: grab; touch-action: none; user-select: none; margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid transparent; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\nbutton:focus-visible { outline: 3px solid #ed8900; outline-offset: 1px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#custom label { display: block; padding: 6px 2px }\n#custom output { float: right; width: auto }\n#custom input { display: block; width: 100%; min-height: 36px; accent-color: var(--sea) }\n#caption.top { top: 0; bottom: auto }\n#caption.light { background: white; color: black }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - var(--height) / 2); height: var(--height); width: 100%; box-shadow: 0 0 0 150vmax rgb(6 23 42 / var(--shade)); border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n\n.playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }\nsummary { padding: 10px 0; cursor: pointer; font-weight: 600 }\nselect, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }\nselect { border: 1px solid #7893a5; color: var(--ink); background: white; border-radius: 6px }\n";
 
   const icons = {
     read: 'M5 4l14 8-14 8z',
@@ -346,7 +444,7 @@
     <div id="mask" hidden></div><div id="lines" hidden></div>
     <div id="caption" tabindex="0" role="region" aria-label="大字幕" hidden></div>
     <aside aria-label="无障碍阅读" hidden>
-      <header><strong>无障碍阅读</strong>${button('collapse','收起')}${button('close','退出')}</header>
+      <header><strong title="拖动调整面板位置">无障碍阅读</strong>${button('collapse','收起')}${button('close','退出')}</header>
       <section>
         <div class="grid">${button('read','朗读选区或正文')}${button('stop','停止')}</div>
         <div role="status"></div>
@@ -365,6 +463,7 @@
           cursor:'大鼠标',spacing:'宽间距',contrast:'高对比度',links:'突出链接',motion:'减少动画',left:'左侧停靠'})
           .map(([id,label]) => button(id,label,true)).join('')}
         </div>
+        <details id="custom"></details>
       </section>
       <footer>${button('reset','恢复默认')}</footer>
     </aside>
@@ -414,6 +513,7 @@
       this.root = root;
       this.status = root.querySelector('[role=status]');
       this.caption = root.getElementById('caption');
+      this.display = preferences(this);
       this.reader = new Reader(msg => {
         this.status.textContent = msg;
         if (!this.reader.queue) this.continuous = false;
@@ -567,6 +667,7 @@
         default: {
           if (id in defaults && typeof defaults[id] === 'boolean') {
             s[id] = !s[id];
+            if (id === 'left') s.x = s.y = -1;
             if (id === 'hover') {
               this.stop();
               if (s.hover) this.status.textContent = '指向文字或用键盘聚焦即可朗读';
@@ -599,6 +700,7 @@
         root.querySelector(`[data-id="${key}-"]`).disabled = s[key] <= (key === 'rate' ? .75 : 1);
         root.querySelector(`[data-id="${key}+"]`).disabled = s[key] >= 2 || (key === 'zoom' && !CSS.supports('zoom', '1.1'));
       }
+      this.display(s);
       this.fonts.set(s.show ? s.font : 1);
       this.style.textContent = effects(this.config.namespace, s);
     }

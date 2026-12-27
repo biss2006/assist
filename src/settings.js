@@ -1,6 +1,10 @@
+import { palettes, ranges } from './preferences.js'
+
 export const defaults = {
   show: false, zoom: 1, rate: 1, cursor: false, pointer: false, bigtext: false,
   hover: false, contrast: false, links: false, motion: false, spacing: false,
+  line: 1.85, letter: .1, band: 110, shade: 65, captionSize: 32, captionTop: false,
+  captionLight: false, palette: 'dark', x: -1, y: -1,
   follow: false, voice: '', mask: false, left: false, font: 1
 }
 
@@ -19,6 +23,11 @@ export function load(key) {
       data.rate = data.speed === 'fast' ? 1.5 : 1
       data.hover = data.audio && data.overead
     }
+    if (Object.hasOwn(palettes,data.palette)) state.palette = data.palette
+    for (const [key,[,min,max]] of Object.entries(ranges)) {
+      if (Number.isFinite(data[key]) && data[key] >= min && data[key] <= max) state[key] = data[key]
+    }
+    for (const key of ['x','y']) if (Number.isInteger(data[key]) && data[key] >= 0) state[key] = data[key]
     if (typeof data.voice === 'string') state.voice = data.voice
     for (const name in defaults) {
       if (typeof defaults[name] === 'boolean') state[name] = data[name] === true

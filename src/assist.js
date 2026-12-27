@@ -1,6 +1,7 @@
 import { defaults, load, save } from './settings.js'
 import { Reader, readableText, sentences } from './reader.js'
 import { effects, FontScale } from './effects.js'
+import { preferences } from './preferences.js'
 import { panel } from './panel.js'
 
 const trigger = '#assist-open,[data-assist-open]'
@@ -46,6 +47,7 @@ export default class Assist {
     this.root = root
     this.status = root.querySelector('[role=status]')
     this.caption = root.getElementById('caption')
+    this.display = preferences(this)
     this.reader = new Reader(msg => {
       this.status.textContent = msg
       if (!this.reader.queue) this.continuous = false
@@ -199,6 +201,7 @@ export default class Assist {
       default: {
         if (id in defaults && typeof defaults[id] === 'boolean') {
           s[id] = !s[id]
+          if (id === 'left') s.x = s.y = -1
           if (id === 'hover') {
             this.stop()
             if (s.hover) this.status.textContent = '指向文字或用键盘聚焦即可朗读'
@@ -231,6 +234,7 @@ export default class Assist {
       root.querySelector(`[data-id="${key}-"]`).disabled = s[key] <= (key === 'rate' ? .75 : 1)
       root.querySelector(`[data-id="${key}+"]`).disabled = s[key] >= 2 || (key === 'zoom' && !CSS.supports('zoom', '1.1'))
     }
+    this.display(s)
     this.fonts.set(s.show ? s.font : 1)
     this.style.textContent = effects(this.config.namespace, s)
   }
