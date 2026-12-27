@@ -1,75 +1,76 @@
-# Assist 无障碍阅读工具条
+# Assist
 
-支持简体中文和英文的无障碍阅读面板。语言包、图标、样式和大鼠标均内嵌在 JS 中。
+**English** · [简体中文](README.zh-CN.md)
 
-[网站接入与兼容性指南](docs/integration.md) · 含 Astro、Hexo、WordPress、React、Vue 示例，以及正文识别、隐私保护和故障排查。
+A reading toolbar for websites. Visitors can listen to an article, enlarge text, or follow a line with a reading mask. One self-hosted script includes the panel, icons, styles, and English and Simplified Chinese translations. Speech uses local voices on the visitor’s device.
 
-## 接入
+[Integration guide](docs/integration.md) · [Developer guide](DEVELOPER.md) · [Example page](example/index.html) · [Releases](https://github.com/biss2006/assist/releases)
 
-复制 [dist/assist-entry.js](dist/assist-entry.js) 到自己网站的静态目录。下例假定放在 /assets/ 下。
+## Quick start
 
-```html
+Copy [assist-entry.js](dist/assist-entry.js) to your site’s `/assets/` directory and add this line to your shared layout.
+
+~~~html
 <script defer src="/assets/assist-entry.js"></script>
-```
+~~~
 
-默认在屏幕右侧显示无障碍悬浮球。按需选择入口方式。
+Open the floating button on the right, increase **Font size**, then select **Minimize**. The text stays enlarged. **Exit** restores the original page styles.
 
-| 入口 | 接入方法 |
+| Launch from | Setup |
 | --- | --- |
-| 悬浮球 | 仅引入上面的脚本 |
-| 双入口 | 再在导航栏放置 `<button type="button" id="assist-open">无障碍阅读</button>` |
-| 仅网站按钮 | 保留网站按钮，并在加载脚本前设置 `window.AssistOptions = { floating: false }` |
+| Floating button | Use the script above |
+| Floating button and site navigation | Add `<button type="button" data-assist-open>Reading tools</button>` |
+| Site navigation only | Keep the site button and set `window.AssistOptions = { floating: false }` before loading the script |
 
-已有网站升级后默认增加悬浮球。希望维持原外观时请选择仅网站按钮。多个入口可用 `<button type="button" data-assist-open>阅读设置</button>`。旧版 div 入口仍可使用，动态插入的入口请用原生 button。
+The legacy `#assist-open` trigger still works. Use native buttons for dynamically inserted controls. To try the toolbar locally, open [example/index.html](example/index.html) in a checkout.
 
-直接打开 [示例页](example/index.html) 即可试用。正式接入建议使用同源静态文件。如使用自己的 CDN，把脚本路径改成固定版本地址；推送版本标签后会在 GitHub Releases 发布对应产物。
+## Choose what gets read
 
-## 多语言
+A selection takes priority. Otherwise Assist looks for a marked article, common CMS containers, then `main`, `[role="main"]` or `article`. On a page with several posts, mark the container visitors should hear.
 
-默认跟随网页的 `<html lang>`，网页未声明时使用浏览器语言。支持简体中文和英文，其他语言回退到简体中文。可在面板底部选择语言，或在脚本加载前指定初始语言。
+~~~html
+<article data-assist-content>
+  <p>The tide is coming in.</p>
+  <section data-assist-skip>Related stories</section>
+  <section data-assist-private>Account details</section>
+</article>
+~~~
 
-```html
+**Use `data-assist-private` for sensitive content.** It excludes that region from Assist speech and captions. `data-assist-skip` only affects automatic article reading. Review copies and accessible labels too. These markers do not control access to data.
+
+## Reading controls
+
+| Task | How |
+| --- | --- |
+| Open or exit | Press **Alt + Shift + A**. **Esc** exits when the page does not need it. |
+| Move the launcher | Drag it to either edge, or focus it and use the arrow keys. |
+| Listen | Read a selection or article, pause, replay a sentence, change speed, or follow the text as it scrolls. |
+| Read without sound | Turn on captions and point to text or focus it with the keyboard. |
+| Adjust the page | Change zoom, spacing or contrast. Highlight links, reduce motion, or use a larger cursor, crosshairs or a reading mask. |
+
+Reading preferences use same-origin local storage. Reloading an enabled page restores the minimized toolbar. Exiting resets reading preferences and keeps the launcher position.
+
+## Language and speech
+
+Assist follows `<html lang>`, then the browser language if the attribute is absent. Unsupported languages fall back to Simplified Chinese. Choose a language at the bottom of the panel or set the initial language before loading the script.
+
+~~~html
 <script>window.AssistOptions = { locale: 'en' }</script>
 <script defer src="/assets/assist-entry.js"></script>
-```
+~~~
 
-切换语言会停止当前朗读并重新匹配本地语音，不会翻译网站正文。详见[语言选择与 API](docs/integration.md#语言选择)和[新增语言包](DEVELOPER.md#新增语言包)。
+Switching languages stops speech and selects matching local voices. It leaves article text unchanged. If no matching voice is available, install a system voice or use captions. Assist does not switch to a network voice.
 
-## 使用
+## Documentation
 
-- 用鼠标或手指拖动悬浮球，松开后自动吸附到最近的左右边缘。聚焦悬浮球后，左右方向键切换边缘，上下方向键调节高度。收起后点击悬浮球可继续使用。
-- 点击入口或按 Alt + Shift + A 打开或退出。Tab 移动焦点，Enter 或空格操作按钮。Esc 退出并恢复页面，收起保留设置。
-- 选择文字再点朗读，未选择时优先读取标记了 data-assist-content 的正文，再查找常见博客或文档容器，最后查找 main、[role="main"] 或 article。找不到时停止并提示。指读跟随鼠标或键盘焦点。开始连续朗读或点击停止会关闭指读。支持上一句、下一句、暂停和继续，继续或切换语速、声音时从当前句重新朗读。语音设置可选择当前语言的本地声音和跟随滚动。支持 CSS Highlights 的浏览器会标记正在朗读的正文。
-- 支持独立大字幕、页面缩放、字号、间距、阅读遮罩、十字线、大鼠标、高对比度、链接高亮和减少动画。展开「显示设置」可调节配色、行距、字距、遮罩高度和深度、字幕字号、位置及背景。拖动标题可移动面板，使用左右停靠可恢复贴边位置。窄屏可收起面板查看正文。阅读遮罩与十字线跟随指针。
-- 偏好保存在当前来源的 localStorage 中，刷新时以收起状态恢复。恢复默认保留面板，退出会重置阅读偏好。悬浮球位置单独保存，退出后保留。存储不可用时仅当前页生效。
+| Topic | English | 简体中文 |
+| --- | --- | --- |
+| Setup, privacy and troubleshooting | [Integration guide](docs/integration.md) | [接入与排错](docs/integration.zh-CN.md) |
+| Astro, Hexo, WordPress, React and Vue | [Framework examples](docs/integration.md#frameworks) | [框架示例](docs/integration.zh-CN.md#框架接入) |
+| Configuration and API | [Options and API](docs/integration.md#configuration-and-api) | [配置与接口](docs/integration.zh-CN.md#配置与接口) |
+| Development, tests and releases | [Developer guide](DEVELOPER.md) | [开发指南](DEVELOPER.zh-CN.md) |
+| Translation contributions | [Add a language](DEVELOPER.md#add-a-language) | [新增语言包](DEVELOPER.zh-CN.md#新增语言包) |
 
-## 博客和动态网站
+Assist targets modern browsers with Shadow DOM. Test menus, dialogs and layouts with zoom and contrast enabled. Keep semantic markup, keyboard access and screen reader testing in your accessibility plan.
 
-在公共布局引入一次脚本即可。Astro 使用 ClientRouter 切换页面或主题通过 PJAX 更新内容时，工具条会尝试保留设置并恢复挂载。多栏、列表页建议明确标记正文，避免只读到第一张文章卡片。
-
-```html
-<article data-assist-content>
-  <p>文章正文</p>
-  <section data-assist-skip>相关推荐</section>
-</article>
-```
-
-`data-assist-skip` 只影响自动正文识别。私密区域请使用 `data-assist-private`。详见[框架接入与验证范围](DEVELOPER.md#框架接入与验证范围)。
-
-## 隐私与边界
-
-只选用浏览器标记为本地且与界面语言匹配的语音，不调用网上的语音服务。没有合适的声音时请安装对应语言的系统语音包。字幕无需语音包。
-
-朗读和字幕忽略表单输入值、可编辑区域、隐藏节点及标记的私密区域。普通页面文字、图片替代文本和部分无障碍标签可能被读取。请给含个人数据的展示区域显式加标记，包括这些内容的副本。
-
-```html
-<section data-assist-private>此区域不参与指读、字幕或正文朗读</section>
-```
-
-该标记仅约束本插件。工具条不能替代网页本身的语义结构、键盘支持或专业读屏软件。
-
-面向支持 Shadow DOM 的现代浏览器，取消 IE 支持。缩放按钮按 CSS zoom 支持情况启用。高对比度、字号和缩放可能影响复杂布局，接入后请针对实际页面检查。严格 CSP 站点需考虑内联样式和 data: 光标资源。
-
-[开发、API 和迁移](DEVELOPER.md)
-
-基于 [muzihuaner/assist](https://github.com/muzihuaner/assist) 继续维护，原作者墨子，MIT。
+MIT · Based on [muzihuaner/assist](https://github.com/muzihuaner/assist) by 墨子.
