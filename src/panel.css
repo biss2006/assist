@@ -18,7 +18,7 @@ aside, [data-id=open] {
   border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;
   border: 1px solid #b5c8d0;
 }
-:host([data-left]) :is(aside,[data-id=open]) { right: auto; left: var(--edge) }
+:host([data-left]) :is(aside,[data-id=open]:not(.launcher)) { right: auto; left: var(--edge) }
 aside {
   width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;
   display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));
@@ -77,3 +77,15 @@ footer button { width: 100% }
 summary { padding: 10px 0; cursor: pointer; font-weight: 600 }
 select, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }
 select { border: 1px solid #7893a5; color: var(--ink); background: white; border-radius: 6px }
+
+[data-id=open].launcher {
+  --size: 56px;
+  width: var(--size); height: var(--size); padding: 0; border-radius: 50%;
+  top: clamp(var(--edge), (100% - var(--size)) * var(--position), 100% - var(--size) - var(--edge));
+  border: 2px solid white; box-shadow: 0 3px 12px #102d4859;
+  touch-action: none; user-select: none;
+}
+[data-id=open].launcher.dock-left { left: var(--edge); right: auto }
+.launcher svg { width: 34px; height: 34px; pointer-events: none }
+.launcher:hover { background: #004e4b }
+.launcher:active { cursor: grabbing }

@@ -1,0 +1,84 @@
+// Keep docking separate from reading preferences so exiting doesn't move the button.
+export function launcher(app) {
+  const button = app.root.querySelector('[data-id=open]')
+  if (!app.config.floating) return button
+
+  button.className = 'launcher'
+  button.setAttribute('aria-label', '打开无障碍阅读')
+  button.title = '无障碍阅读（可拖动或用方向键移动）'
+  button.innerHTML = `<svg aria-hidden="true" viewBox="0 0 32 32">
+    <circle cx="16" cy="6" r="3.5" fill="currentColor" stroke="none"/>
+    <path d="M5 11Q16 15 27 11M16 14V19M10 28L16 19L22 28" stroke-width="3.5"/>
+  </svg>`
+
+  const key = app.config.namespace + ':launcher'
+  let left = false, ratio = .65
+  try {
+    const saved = JSON.parse(localStorage.getItem(key))
+    if (saved && Number.isFinite(saved.ratio) && saved.ratio >= 0 && saved.ratio <= 1) {
+      left = saved.left === true
+      ratio = saved.ratio
+    }
+  } catch { /* Storage may be blocked. */ }
+
+  function dock(save = false) {
+    button.classList.toggle('dock-left', left)
+    button.style.left = ''
+    button.style.right = ''
+    button.style.top = ''
+    button.style.setProperty('--position', ratio)
+    if (save) {
+      try { localStorage.setItem(key, JSON.stringify({left, ratio})) } catch { /* Session only. */ }
+    }
+  }
+  dock()
+
+  let drag, moved = false
+  app.on(button, 'pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0 || drag) return
+    moved = false
+    drag = { id:e.pointerId, x:e.clientX, y:e.clientY, left:button.offsetLeft, top:button.offsetTop }
+    button.setPointerCapture(e.pointerId)
+  })
+  app.on(button, 'pointermove', e => {
+    if (drag?.id !== e.pointerId) return
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y
+    if (!moved && Math.hypot(dx, dy) < 6) return
+    moved = true
+    const x = Math.max(0, Math.min(drag.left + dx, app.host.clientWidth - button.offsetWidth))
+    const y = Math.max(0, Math.min(drag.top + dy, app.host.clientHeight - button.offsetHeight))
+    button.style.right = 'auto'
+    button.style.left = x + 'px'
+    button.style.top = y + 'px'
+  })
+  app.on(button, 'pointerup', e => {
+    if (drag?.id !== e.pointerId) return
+    drag = null
+    if (!moved) return
+    left = button.offsetLeft + button.offsetWidth / 2 < app.host.clientWidth / 2
+    ratio = Math.min(1, button.offsetTop / Math.max(1, app.host.clientHeight - button.offsetHeight))
+    dock(true)
+  })
+  app.on(button, 'lostpointercapture', e => {
+    if (drag?.id !== e.pointerId) return
+    drag = null
+    dock()
+  })
+  app.on(button, 'click', e => {
+    if (moved && e.detail) e.stopPropagation()
+    moved = false
+  })
+  app.on(button, 'keydown', e => {
+    if (drag || e.altKey || e.ctrlKey || e.metaKey) return
+    switch (e.key) {
+      case 'ArrowLeft': left = true; break
+      case 'ArrowRight': left = false; break
+      case 'ArrowUp': ratio = Math.max(0, ratio - .1); break
+      case 'ArrowDown': ratio = Math.min(1, ratio + .1); break
+      default: return
+    }
+    e.preventDefault()
+    dock(true)
+  })
+  return button
+}

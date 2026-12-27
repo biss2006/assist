@@ -27,6 +27,12 @@ pnpm start
 
 namespace 必须以英文字母开头，仅包含字母、数字、下划线、连字符。它也是容器 ID 和存储键。content 为正文 CSS 选择器，默认 main,article。每页挂载一个实例。若正文不存在会提示没有可朗读的内容，业务页应标记私密区域。
 
+## 悬浮入口
+
+自动挂载和构造函数均支持 `floating`，默认值为 `true`。已有的 #assist-open 和 [data-assist-open] 可与悬浮球同时使用。传入 `new AssistEntry({ floating: false })` 可关闭悬浮球，收起后仍显示原有的「阅读设置」按钮。调用 showTag() 后隐藏悬浮球，使用带 assist-href 的网站入口跳转。
+
+悬浮球在 localStorage 的 `<namespace>:launcher` 中保存停靠边和可用高度比例。窗口大小变化时位置随之调整。面板的拖动和左右停靠设置独立生效。
+
 ## 接口
 
 | 调用 | 作用 |
