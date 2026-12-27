@@ -15,8 +15,9 @@ pnpm run test:webkit
 pnpm run test:a11y
 ~~~
 
-- The [axe-core scan](../tests/accessibility.mjs) checks the demo page including its open shadow root in Chromium at 320 × 640 CSS pixels. Each interface language is tested with launcher, panel, expanded settings, high contrast and minimized states. The article remains Chinese.
-- The initial post-change run of axe-core 4.14.1 found zero definite violations in ten scans. Incomplete checks remain for color contrast and label-content-name-mismatch on symbol buttons and for contrast on the demo heading. Check actual colors and verify plus/minus operations with speech input.
+- The [axe-core scan](../tests/accessibility.mjs) checks the demo page including its open shadow root in Chromium at 320 × 640 and 1440 × 900 CSS pixels. Each interface language is tested with launcher, panel, expanded settings, high contrast and minimized states. The article remains Chinese.
+- axe-core 4.14.1 found zero definite violations in 20 scans. In the eight high-contrast and subsequently minimized scans, axe reported partial overlap on the demo h1 and could not determine its background color. Browser tests separately calculate text contrast for the heading, body and link in all four palettes. Check actual visibility manually.
+- Six adjustment buttons use visible icons with localized names and tooltips. Check speech commands on a real device. The live region updates when speech status changes. Unavailable playback buttons expose their state while retaining keyboard focus. Esc is reserved for focused form controls.
 - [Browser tests](../tests/browser.test.mjs) cover focus return, adjustment limits, a fully covered control, movement buttons, slider labels and units, sampled color ratios and increased spacing. The 320 × 256 viewport approximates a 1280 × 1024 display at 400% zoom. Test real zoom separately. Forced colors and reduced motion use browser emulation.
 - Definite violations fail the audit. Incomplete checks remain in the summary and JSON. Read accessibility-report.json locally or download the accessibility-report artifact from CI within 14 days. The PR comment links to the run summary.
 

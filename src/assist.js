@@ -76,9 +76,8 @@ export default class Assist {
     }
     root.querySelector('#custom').hidden = !root.querySelector('#custom label:not([hidden])')
     this.reader = new Reader(msg => {
-      this.status.textContent = this.t(msg)
       if (!this.reader.queue) this.continuous = false
-      root.querySelector('[data-id=pause]').textContent = this.reader.paused ? this.t('resume') : this.t('pause')
+      this.updatePlayback(msg)
     }, text => {
       if (this.state.bigtext && this.continuous) {
         this.caption.textContent = text
@@ -115,7 +114,7 @@ export default class Assist {
     })
     this.on(root, 'click', event => {
       const button = event.target.closest('button')
-      if (button?.dataset.id) this.action(button.dataset.id)
+      if (button?.dataset.id && button.getAttribute('aria-disabled') !== 'true') this.action(button.dataset.id)
     })
     this.on(root, 'mousedown', e => {
       if (e.target.closest('[data-id=read]')) e.preventDefault()
@@ -140,7 +139,8 @@ export default class Assist {
     this.on(document, 'keydown', e => {
       if (e.defaultPrevented || e.isComposing) return
       if (!this.config.shortcuts && (e.key === 'Escape' || e.altKey)) return
-      if (e.key === 'Escape' && (e.target.closest?.('input,textarea,select,[contenteditable],[aria-expanded=true]') ||
+      if (e.key === 'Escape' && (e.composedPath().some(el =>
+          el.matches?.('input,textarea,select,[contenteditable],[aria-expanded=true]')) ||
           [...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],.el-overlay')].some(el => el.getClientRects().length))) return
       if (e.key === 'Escape' && this.state.show) this.close()
       else if (e.altKey && e.shiftKey && e.code === 'KeyA') {
@@ -204,7 +204,7 @@ export default class Assist {
       })
     })
     this.collapsed ??= this.state.show
-    this.status.textContent = this.t('hint')
+    this.updatePlayback('hint')
     this.render()
     queueMicrotask(() => { if (!this.events.signal.aborted) this.notify() })
   }
@@ -387,13 +387,28 @@ export default class Assist {
     this.root?.querySelector('[data-id=collapse]').focus()
   }
 
+  updatePlayback(key) {
+    // Avoid announcing the same live-region message at every sentence boundary.
+    const message = this.t(key)
+    if (this.status.textContent !== message) this.status.textContent = message
+    const pause = this.root.querySelector('[data-id=pause]')
+    const label = this.t(this.reader.paused ? 'resume' : 'pause')
+    if (pause.textContent !== label) pause.textContent = label
+    for (const control of this.root.querySelectorAll('.playback button')) {
+      const unavailable = !this.reader.queue ||
+        (control.dataset.id === 'previous' && this.reader.index < 1)
+      if (control.getAttribute('aria-disabled') !== String(unavailable)) {
+        control.setAttribute('aria-disabled', String(unavailable))
+      }
+    }
+  }
+
   stop() {
     clearTimeout(this.delay)
     this.lastText = ''
     this.continuous = false
     this.reader?.stop()
-    if (this.root) this.root.querySelector('[data-id=pause]').textContent = this.t('pause')
-    if (this.status) this.status.textContent = this.t('hint')
+    if (this.reader) this.updatePlayback('hint')
   }
 
   reset() {

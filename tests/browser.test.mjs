@@ -684,15 +684,76 @@ test('toolbar text and non-text colors meet contrast thresholds', async t => {
     }
     const css = selector => getComputedStyle(AssistEntry.root.querySelector(selector))
     const bg = css('aside').backgroundColor
-    return {
+    const samples = {
       status: ratio(css('[role=status]').color,bg),
       symbol: ratio(css('[data-id="rate-"]').color,bg),
       border: ratio(css('#locale').borderColor,bg),
       primary: ratio(css('[data-id=read]').color,css('[data-id=read]').backgroundColor),
       header: ratio(css('header').color,css('header').backgroundColor)
     }
+    const palette = AssistEntry.root.querySelector('[name=palette]')
+    for (const option of palette.options) {
+      palette.value = option.value
+      palette.dispatchEvent(new Event('input', {bubbles:true}))
+      for (const selector of ['h1','main p','footer a']) {
+        const style = getComputedStyle(document.querySelector(selector))
+        samples[option.value + ' ' + selector] = ratio(style.color, style.backgroundColor)
+      }
+    }
+    return samples
   })
   for (const [name,value] of Object.entries(ratios)) {
     assert.ok(value >= (['symbol','border'].includes(name) ? 3 : 4.5), name + ' ' + value)
+  }
+})
+
+test('speech controls expose availability without repeating live messages for every sentence', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  const previous = p.locator('[data-id=previous]')
+  const pause = p.locator('[data-id=pause]')
+  assert.equal(await pause.getAttribute('aria-disabled'), 'true')
+  await p.locator('main').evaluate(el => el.textContent = '第一句。第二句。')
+  await press(p,'read')
+  assert.equal(await previous.getAttribute('aria-disabled'), 'true')
+  assert.equal(await pause.getAttribute('aria-disabled'), 'false')
+  const mutations = await p.evaluate(() => {
+    const observer = new MutationObserver(() => {})
+    observer.observe(AssistEntry.status, {childList:true, subtree:true, characterData:true})
+    lastMessage.onend()
+    const count = observer.takeRecords().length
+    observer.disconnect()
+    return count
+  })
+  assert.equal(mutations, 0)
+  assert.equal(await previous.getAttribute('aria-disabled'), 'false')
+  await p.evaluate(() => lastMessage.onend())
+  assert.equal(await pause.getAttribute('aria-disabled'), 'true')
+  assert.equal(await previous.getAttribute('aria-disabled'), 'true')
+})
+
+test('Escape respects a native select inside a shadow root', async t => {
+  const p = await demo(t)
+  await p.locator('#locale').focus()
+  await p.keyboard.press('Escape')
+  assert.ok(await p.locator('aside').isVisible())
+  await p.locator('[data-id=collapse]').focus()
+  await p.keyboard.press('Escape')
+  assert.ok(await p.locator('aside').isHidden())
+})
+
+test('all step buttons expose distinct localized names and descriptions', async t => {
+  const p = await demo(t,320)
+  for (const locale of ['zh-CN','en']) {
+    await p.evaluate(lang => AssistEntry.setLocale(lang), locale)
+    const names = new Set()
+    for (const button of await p.locator('.step button').all()) {
+      const name = await button.getAttribute('aria-label')
+      assert.ok(name)
+      assert.equal(await button.getAttribute('title'), name)
+      assert.equal(await p.getByRole('button',{name,exact:true}).count(),1)
+      names.add(name)
+    }
+    assert.equal(names.size,6)
   }
 })

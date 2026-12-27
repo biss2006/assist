@@ -3450,7 +3450,7 @@ SOFTWARE.
     }
   }
 
-  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]:not(.launcher)) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { cursor: grab; touch-action: none; user-select: none; margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid #536b7d; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent; border-color: currentColor }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\n:focus-visible { outline: 3px solid #102d48; outline-offset: 2px; box-shadow: 0 0 0 2px white; scroll-margin: 6px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#custom label { display: block; padding: 6px 2px }\n#custom .value { float: right; width: auto }\n#custom input { display: block; width: 100%; min-height: 44px; accent-color: var(--sea) }\n#caption.top { top: 0; bottom: auto }\n#caption.light { background: white; color: black }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - var(--height) / 2); height: var(--height); width: 100%; box-shadow: 0 0 0 150vmax rgb(6 23 42 / var(--shade)); border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n\n.playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }\nsummary { padding: 10px 0; cursor: pointer; font-weight: 600 }\nselect, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }\nselect { border: 1px solid #536b7d; color: var(--ink); background: white; border-radius: 6px }\n\n[data-id=open].launcher {\n  --size: 56px;\n  width: var(--size); height: var(--size); padding: 0; border-radius: 50%;\n  top: clamp(var(--edge), (100% - var(--size)) * var(--position), 100% - var(--size) - var(--edge));\n  border: 2px solid white; box-shadow: 0 3px 12px #102d4859;\n  touch-action: none; user-select: none;\n}\n[data-id=open].launcher.dock-left { left: var(--edge); right: auto }\n.launcher svg { width: 34px; height: 34px; pointer-events: none }\n.launcher:hover { background: #004e4b }\n.launcher:active { cursor: grabbing }\n\nbutton span, .playback button, .step span { min-width: 0; overflow-wrap: anywhere }\nbutton svg { flex-shrink: 0 }\n#locale { margin-top: 4px }\n\n#position fieldset { min-width: 0; margin: 4px 0; border: 1px solid #536b7d; padding: 8px }\n#position fieldset div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }\n#position button { margin: 0; overflow-wrap: anywhere }\n#custom input { margin-inline: 0 }\n#custom .value { font-weight: bold }\nheader :focus-visible, [data-id=open]:focus-visible { outline-color: white; box-shadow: 0 0 0 6px var(--ink) }\n#caption:focus-visible { outline: 3px solid currentColor; outline-offset: -4px }\n:host([data-avoid=top]) :is([data-id=open],#caption) { top: var(--edge) !important; bottom: auto }\n:host([data-avoid=bottom]) :is([data-id=open],#caption) { top: auto !important; bottom: var(--edge) }\n\n/* Let all controls scroll together when a fixed header would consume the viewport. */\n@media (max-height: 420px) {\n  aside { display: block; overflow: auto; overscroll-behavior: contain }\n  section { overflow: visible }\n}\n@media (forced-colors: active) {\n  button, select, aside, [data-id=open], #position fieldset { border-color: ButtonText }\n  [aria-pressed=true] { border: 3px double Highlight }\n  :focus-visible, header :focus-visible, [data-id=open]:focus-visible, #caption:focus-visible { outline-color: Highlight }\n  button:disabled { opacity: 1; color: GrayText }\n}\n@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }\n}\n";
+  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]:not(.launcher)) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { cursor: grab; touch-action: none; user-select: none; margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid #536b7d; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent; border-color: currentColor }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\n:focus-visible { outline: 3px solid #102d48; outline-offset: 2px; box-shadow: 0 0 0 2px white; scroll-margin: 6px }\nbutton:disabled { opacity: .5; cursor: default }\nbutton[aria-disabled=true] { cursor: default; border-style: dashed; color: #465b69 }\nbutton[aria-disabled=true]:hover { box-shadow: none }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#custom label { display: block; padding: 6px 2px }\n#custom .value { float: right; width: auto }\n#custom input { display: block; width: 100%; min-height: 44px; accent-color: var(--sea) }\n#caption.top { top: 0; bottom: auto }\n#caption.light { background: white; color: black }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - var(--height) / 2); height: var(--height); width: 100%; box-shadow: 0 0 0 150vmax rgb(6 23 42 / var(--shade)); border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n\n.playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }\nsummary { padding: 10px 0; cursor: pointer; font-weight: 600 }\nselect, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }\nselect { border: 1px solid #536b7d; color: var(--ink); background: white; border-radius: 6px }\n\n[data-id=open].launcher {\n  --size: 56px;\n  width: var(--size); height: var(--size); padding: 0; border-radius: 50%;\n  top: clamp(var(--edge), (100% - var(--size)) * var(--position), 100% - var(--size) - var(--edge));\n  border: 2px solid white; box-shadow: 0 3px 12px #102d4859;\n  touch-action: none; user-select: none;\n}\n[data-id=open].launcher.dock-left { left: var(--edge); right: auto }\n.launcher svg { width: 34px; height: 34px; pointer-events: none }\n.launcher:hover { background: #004e4b }\n.launcher:active { cursor: grabbing }\n\nbutton span, .playback button, .step span { min-width: 0; overflow-wrap: anywhere }\nbutton svg { flex-shrink: 0 }\n#locale { margin-top: 4px }\n\n#position fieldset { min-width: 0; margin: 4px 0; border: 1px solid #536b7d; padding: 8px }\n#position fieldset div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }\n#position button { margin: 0; overflow-wrap: anywhere }\n#custom input { margin-inline: 0 }\n#custom .value { font-weight: bold }\nheader :focus-visible, [data-id=open]:focus-visible { outline-color: white; box-shadow: 0 0 0 6px var(--ink) }\n#caption:focus-visible { outline: 3px solid currentColor; outline-offset: -4px }\n:host([data-avoid=top]) :is([data-id=open],#caption) { top: var(--edge) !important; bottom: auto }\n:host([data-avoid=bottom]) :is([data-id=open],#caption) { top: auto !important; bottom: var(--edge) }\n\n/* Let all controls scroll together when a fixed header would consume the viewport. */\n@media (max-height: 420px) {\n  aside { display: block; overflow: auto; overscroll-behavior: contain }\n  section { overflow: visible }\n}\n@media (forced-colors: active) {\n  button, select, aside, [data-id=open], #position fieldset { border-color: ButtonText }\n  [aria-pressed=true] { border: 3px double Highlight }\n  :focus-visible, header :focus-visible, [data-id=open]:focus-visible, #caption:focus-visible { outline-color: Highlight }\n  button:disabled, button[aria-disabled=true] { opacity: 1; color: GrayText }\n}\n@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }\n}\n";
 
   const icons = {
     read: 'M5 4l14 8-14 8z',
@@ -3476,9 +3476,13 @@ SOFTWARE.
   }
   function step(id, decrease, increase) {
     return `<div class="step"><span data-t="${id}"></span>
-    <button type="button" data-id="${id}-" data-label="${decrease}">−</button>
+    <button type="button" data-id="${id}-" data-label="${decrease}" data-title="${decrease}">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+    </button>
     <output id="${id}" data-label="${id}"></output>
-    <button type="button" data-id="${id}+" data-label="${increase}">+</button></div>`
+    <button type="button" data-id="${id}+" data-label="${increase}" data-title="${increase}">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
+    </button></div>`
   }
   function movement(target) {
     const buttons = ['Left','Right','Up','Down'].map(direction =>
@@ -3597,9 +3601,8 @@ SOFTWARE.
       }
       root.querySelector('#custom').hidden = !root.querySelector('#custom label:not([hidden])');
       this.reader = new Reader(msg => {
-        this.status.textContent = this.t(msg);
         if (!this.reader.queue) this.continuous = false;
-        root.querySelector('[data-id=pause]').textContent = this.reader.paused ? this.t('resume') : this.t('pause');
+        this.updatePlayback(msg);
       }, text => {
         if (this.state.bigtext && this.continuous) {
           this.caption.textContent = text;
@@ -3636,7 +3639,7 @@ SOFTWARE.
       });
       this.on(root, 'click', event => {
         const button = event.target.closest('button');
-        if (button?.dataset.id) this.action(button.dataset.id);
+        if (button?.dataset.id && button.getAttribute('aria-disabled') !== 'true') this.action(button.dataset.id);
       });
       this.on(root, 'mousedown', e => {
         if (e.target.closest('[data-id=read]')) e.preventDefault();
@@ -3661,7 +3664,8 @@ SOFTWARE.
       this.on(document, 'keydown', e => {
         if (e.defaultPrevented || e.isComposing) return
         if (!this.config.shortcuts && (e.key === 'Escape' || e.altKey)) return
-        if (e.key === 'Escape' && (e.target.closest?.('input,textarea,select,[contenteditable],[aria-expanded=true]') ||
+        if (e.key === 'Escape' && (e.composedPath().some(el =>
+            el.matches?.('input,textarea,select,[contenteditable],[aria-expanded=true]')) ||
             [...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],.el-overlay')].some(el => el.getClientRects().length))) return
         if (e.key === 'Escape' && this.state.show) this.close();
         else if (e.altKey && e.shiftKey && e.code === 'KeyA') {
@@ -3725,7 +3729,7 @@ SOFTWARE.
         });
       });
       this.collapsed ??= this.state.show;
-      this.status.textContent = this.t('hint');
+      this.updatePlayback('hint');
       this.render();
       queueMicrotask(() => { if (!this.events.signal.aborted) this.notify(); });
     }
@@ -3908,13 +3912,28 @@ SOFTWARE.
       this.root?.querySelector('[data-id=collapse]').focus();
     }
 
+    updatePlayback(key) {
+      // Avoid announcing the same live-region message at every sentence boundary.
+      const message = this.t(key);
+      if (this.status.textContent !== message) this.status.textContent = message;
+      const pause = this.root.querySelector('[data-id=pause]');
+      const label = this.t(this.reader.paused ? 'resume' : 'pause');
+      if (pause.textContent !== label) pause.textContent = label;
+      for (const control of this.root.querySelectorAll('.playback button')) {
+        const unavailable = !this.reader.queue ||
+          (control.dataset.id === 'previous' && this.reader.index < 1);
+        if (control.getAttribute('aria-disabled') !== String(unavailable)) {
+          control.setAttribute('aria-disabled', String(unavailable));
+        }
+      }
+    }
+
     stop() {
       clearTimeout(this.delay);
       this.lastText = '';
       this.continuous = false;
       this.reader?.stop();
-      if (this.root) this.root.querySelector('[data-id=pause]').textContent = this.t('pause');
-      if (this.status) this.status.textContent = this.t('hint');
+      if (this.reader) this.updatePlayback('hint');
     }
 
     reset() {

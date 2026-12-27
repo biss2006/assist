@@ -24,9 +24,13 @@ function button(id, toggle = false) {
 }
 function step(id, decrease, increase) {
   return `<div class="step"><span data-t="${id}"></span>
-    <button type="button" data-id="${id}-" data-label="${decrease}">−</button>
+    <button type="button" data-id="${id}-" data-label="${decrease}" data-title="${decrease}">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+    </button>
     <output id="${id}" data-label="${id}"></output>
-    <button type="button" data-id="${id}+" data-label="${increase}">+</button></div>`
+    <button type="button" data-id="${id}+" data-label="${increase}" data-title="${increase}">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
+    </button></div>`
 }
 function movement(target) {
   const buttons = ['Left','Right','Up','Down'].map(direction =>
