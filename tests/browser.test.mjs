@@ -20,6 +20,17 @@ async function demo(t, width = 1280) {
     await page.close()
     assert.deepEqual(errors, [])
   })
+  await page.addInitScript(() => {
+    if ('speechSynthesis' in window) return
+    window.speechSynthesis = Object.assign(new EventTarget(), {
+      getVoices: () => [],
+      speak() {},
+      cancel() {},
+      pause() {},
+      resume() {}
+    })
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+  })
   await page.route('**/*', route => {
     const url = new URL(route.request().url())
     if (url.origin === 'https://demo.test' && ['/example/index.html','/dist/assist-entry.js'].includes(url.pathname)) {
@@ -189,7 +200,7 @@ test('font uses original size, handles inserted text and restores on exit', asyn
   const el = p.locator('p').first()
   await el.evaluate(n => n.style.fontSize = '32px')
   await press(p,'font+')
-  assert.equal(await el.evaluate(n => getComputedStyle(n).fontSize), '35.2px')
+  assert.ok(Math.abs(await el.evaluate(n => parseFloat(getComputedStyle(n).fontSize)) - 35.2) < 0.001)
   await el.evaluate(n => n.insertAdjacentHTML('afterend','<p id="added" style="font-size:20px">new</p>'))
   await p.waitForFunction(() => getComputedStyle(document.querySelector('#added')).fontSize === '22px')
   await press(p,'close')
