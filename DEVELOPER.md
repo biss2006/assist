@@ -111,3 +111,14 @@ cd tests/frameworks
 npm ci --ignore-scripts
 npm test
 ```
+
+## 新增语言包
+
+运行时使用 i18next，资源随两个 UMD 入口各自打包。业务模块使用英文语义键。站点正文、系统提供的声音名称和测试样例不属于工具条翻译内容。
+
+1. 复制 [en.json](src/locales/en.json) 为对应 BCP 47 标签的 JSON 文件，例如 fr.json。保留所有键名，翻译值。languageName 使用该语言自己的名称，便于用户识别。
+2. 在 [src/i18n.js](src/i18n.js) 导入并注册到 resources。优先完整标签匹配，再按主语言匹配，最后回退到 zh-CN。语言菜单由注册表生成。工具条只在本地寻找匹配语种的声音。
+3. 新增界面文案时同时更新所有语言包。模板用 data-t、data-label、data-title 分别指定文本、aria-label 和 title。翻译通过 textContent 或属性写入，避免将翻译当成 HTML。动态提示使用实例的 t(key)，朗读模块只上报键名。
+4. 执行 pnpm test。资源测试检查键名、键集合和空值。再用目标语言检查 320px 窄屏、键盘焦点、辅助名称、语音缺失提示和实际设备发音。运行 pnpm build 后同时提交 dist 两份产物。
+
+当前内置语言采用从左到右的布局。添加从右到左的语言还需适配方向、停靠和焦点顺序。

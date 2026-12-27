@@ -535,3 +535,51 @@ test('CMS detection skips secondary and private content and respects selector ov
   }
   assert.deepEqual(await p.evaluate(() => said), ['正文。','指定。'])
 })
+
+test('language selector updates labels, preserves preferences and follows document language', async t => {
+  const p = await demo(t, 320)
+  await press(p,'font+')
+  await p.locator('#locale').selectOption('en')
+  assert.equal(await p.locator('aside').getAttribute('aria-label'), 'Reading tools')
+  assert.equal(await p.locator('[data-id="font+"]').getAttribute('aria-label'), 'Increase font size')
+  assert.equal(await p.locator('#voice option').first().textContent(), 'Choose a local English voice automatically')
+  assert.equal(await p.locator('#custom summary').textContent(), 'Display settings')
+  assert.equal(await p.locator('[name=palette] option').first().textContent(), 'White on black')
+  assert.equal(await p.locator('#caption').getAttribute('aria-label'), 'Captions')
+  assert.ok(await p.locator('aside section').evaluate(el => el.scrollWidth <= el.clientWidth))
+  assert.equal(await p.evaluate(() => AssistEntry.state.font), 1.1)
+  await press(p,'collapse')
+  await p.getByRole('button',{name:'Open reading tools'}).click()
+  await p.locator('#locale').selectOption('auto')
+  assert.equal(await p.locator('#wza-assist').getAttribute('lang'), 'zh-CN')
+  await p.evaluate(() => { document.documentElement.lang = 'en-GB' })
+  await p.waitForFunction(() => AssistEntry.locale === 'en')
+  await p.evaluate(() => AssistEntry.setLocale('invalid_tag!'))
+  assert.equal(await p.locator('#wza-assist').getAttribute('lang'), 'zh-CN')
+})
+
+test('explicit locale matches only local voices and switching stops playback', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.evaluate(() => {
+    AssistEntry.destroy()
+    window.AssistOptions = { locale:'en-US' }
+    speechSynthesis.getVoices = () => [
+      {lang:'zh-CN', localService:true, voiceURI:'zh', name:'Chinese'},
+      {lang:'en-US', localService:false, voiceURI:'remote', name:'Remote'},
+      {lang:'en-GB', localService:true, voiceURI:'local', name:'Local'}
+    ]
+    document.querySelector('main').textContent = 'Version 1.5 works. Next sentence.'
+  })
+  await p.addScriptTag({path:resolve('dist/assist-entry.js')})
+  await p.evaluate(() => AssistEntry.show())
+  assert.deepEqual(await p.locator('#voice option').evaluateAll(opts => opts.map(o => o.value)), ['', 'local'])
+  await press(p,'read')
+  assert.deepEqual(await p.evaluate(() => [lastMessage.lang,lastMessage.text]), ['en-GB','Version 1.5 works.'])
+  await press(p,'pause')
+  assert.equal(await p.locator('[data-id=pause]').textContent(), 'Resume')
+  await press(p,'pause')
+  await p.evaluate(() => { AssistEntry.setLocale('zh-Hans'); lastMessage.onend() })
+  assert.deepEqual(await p.evaluate(() => [AssistEntry.locale,AssistEntry.reader.queue,said.length]), ['zh-CN',null,2])
+  assert.equal(await p.locator('[data-id=pause]').textContent(), '暂停')
+})

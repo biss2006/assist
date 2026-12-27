@@ -61,7 +61,7 @@
 | [初始化](../src/assist-entry.js) | 自动入口创建实例，必要时等待 DOMContentLoaded。同一窗口重复执行时复用实例 | 首次加载前完成配置。站内跳转不需要重复创建 |
 | [挂载](../src/assist.js) | body 中添加宿主，工具条放入 Shadow DOM | 主题 CSS 通常不会直接匹配面板内部按钮。页面正文仍会受增强样式影响 |
 | [视觉增强](../src/effects.js) | 向 head 插入样式。页面缩放作用于 body 直接子元素，字号放大以原计算字号为基准 | 字号放大与整页缩放的排版结果不同。开启字体增强后，DOM 结构变化可能触发全页字号重新测量 |
-| [朗读](../src/reader.js) | 按需遍历文本并分句，记录高亮范围，选用浏览器标记为本地的中文语音 | 系统语音、CSS 高亮与大字幕的可用性各自独立。语音合成队列与同页其他功能共享 |
+| [朗读](../src/reader.js) | 按需遍历文本并分句，记录高亮范围，选用浏览器标记为本地的同语种语音 | 系统语音、CSS 高亮与大字幕的可用性各自独立。语音合成队列与同页其他功能共享 |
 | [页面恢复](../src/navigation.js) | 监测 html、head、body 的直接子节点变化，尝试恢复被移除的宿主和样式 | 同一文档内保留实例、偏好和订阅。主动 destroy() 后停止恢复 |
 
 ### 页面切换
@@ -234,12 +234,29 @@ onBeforeUnmount(() => tools?.destroy())
 
 | 参数 | 默认值 | 使用说明 |
 | --- | --- | --- |
+| locale | auto | 初始语言，可选 zh-CN、en 或 auto，支持同语种地区标签 |
 | namespace | wza-assist | 宿主 ID 和偏好存储键。以英文字母开头，后续只含英文字母、数字、下划线或连字符，避免与页面 ID 重名 |
 | content | 自动识别 | 正文 CSS 选择器。不要传空字符串来表示自动 |
 | floating | true | false 隐藏常驻悬浮球，收起时仍保留「阅读设置」按钮 |
 | shortcuts | true | false 关闭全局 Esc 和 Alt + Shift + A |
 | disabled | 空数组 | 隐藏指定功能。可选 read、hover、bigtext、zoom、font、contrast、mask、pointer、spacing、cursor、motion、links、left。read 同时禁用指读 |
 | nonce | 当前脚本的 nonce（可用时） | 传给动态添加的样式。手动延迟实例化时建议显式传入 |
+
+### 语言选择
+
+- `auto` 先读取 html 的 lang。缺省时使用 navigator.language。页面动态修改 lang 时会重新匹配，适用于多语言 SPA 跳转。
+- `en-US` 和 `en-GB` 使用英文资源。`zh`、`zh-Hans` 和其他中文地区标签目前统一使用简体中文资源。无法识别的标签回退到 zh-CN。
+- 用户可在面板底部选择语言。手动选择优先于自动检测，只影响当前实例。整页刷新后重新读取初始配置。站点若要记住访客语言，可将站点自身的语言偏好传入 locale。
+- 实际语言变化时，工具条停止旧语音、清空旧字幕、重新选择本地语音，并保留当前面板状态和显示偏好。不会修改网站 lang，也不会翻译页面内容。没有匹配的本地语音时显示安装提示，不回退到网络语音。
+
+自动入口初始化后可直接调用以下接口。使用手动入口时，在创建的实例上调用相同方法。
+
+~~~js
+const tools = window.AssistEntry
+tools.setLocale('en')
+console.log(tools.locale) // en
+tools.setLocale('auto')
+~~~
 
 ### 控制面板和监听状态
 
@@ -306,8 +323,9 @@ console.table({
   entry: typeof window.AssistEntry,
   hosts: document.querySelectorAll('#wza-assist').length,
   markedArticles: document.querySelectorAll('[data-assist-content]').length,
-  localChineseVoices: window.speechSynthesis?.getVoices()
-    .filter(v => v.localService && /^zh([-_]|$)/i.test(v.lang)).length
+  matchingLocalVoices: window.speechSynthesis?.getVoices()
+    .filter(v => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] ===
+      window.AssistEntry?.locale?.split('-')[0]).length
 })
 ~~~
 
@@ -316,7 +334,7 @@ console.table({
 | 看不到入口 | entry 为 undefined 时检查脚本地址、控制台和 CSP。为 function 时确认是否加载了手动入口却没有实例化。宿主存在时检查 floating、showTag() 和页面是否已经展开面板 |
 | 提示没有正文 | 清除选区，检查 content 是否指向首个隐藏元素、空容器或已过期的 ID。动态内容渲染完成后再试 |
 | 只读第一张卡片 | 将 data-assist-content 从单张卡片移到列表父节点，或显式指定列表容器 |
-| 能显示字幕但没有声音 | 等待语音列表加载后再次检查 localChineseVoices。若仍为 0，安装或启用系统本地中文语音。工具条不会自动切换到云端语音 |
+| 能显示字幕但没有声音 | 等待语音列表加载后再次检查 matchingLocalVoices。若仍为 0，安装或启用当前语言的系统本地语音。工具条不会自动切换到云端语音 |
 | 跳转后入口消失 | 确认目标页面也引入脚本。局部导航时检查是否误调 destroy()、是否触发原生导航事件、是否有其他脚本持续删除宿主 |
 | 弹窗错位 | 检查被缩放的 body 直接子元素，必要时把弹窗挂载到独立的 data-assist-no-zoom 容器，或通过 disabled 关闭 zoom |
 | 更新后仍显示旧版 | 检查静态文件指纹、浏览器缓存、服务工作线程和 CDN。确认部署的是本次构建的 dist 文件，再完整刷新文档 |

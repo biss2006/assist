@@ -24,7 +24,7 @@ export function load(key) {
       data.hover = data.audio && data.overead
     }
     if (Object.hasOwn(palettes,data.palette)) state.palette = data.palette
-    for (const [key,[,min,max]] of Object.entries(ranges)) {
+    for (const [key,[min,max]] of Object.entries(ranges)) {
       if (Number.isFinite(data[key]) && data[key] >= min && data[key] <= max) state[key] = data[key]
     }
     for (const key of ['x','y']) if (Number.isInteger(data[key]) && data[key] >= 0) state[key] = data[key]
