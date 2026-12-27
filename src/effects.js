@@ -7,8 +7,6 @@ export function effects(id, s) {
   const all = `:is(${page}, ${page} *)`
   const rules = [`.${id}-hide,.qunar-assist-hide {display:none!important}`]
   if (s.zoom !== 1) rules.push(`${page}{zoom:${s.zoom}!important}`)
-  if (s.font !== 1) rules.push(`html {font-size:${s.font * 100}%!important}
-    ${all}:is(p,li,td,dd,blockquote,label,button) {font-size:1.125rem!important}`)
   if (s.cursor) rules.push(`${all}{cursor:url("data:image/svg+xml,${arrow}") 4 3,auto!important}`)
   if (s.contrast) rules.push(`html,body,${all}{background-color:#000!important;color:#fff!important;text-shadow:none!important;border-color:#fff!important}
     ${all}:is(a,a *){color:#ffed69!important}`)
@@ -16,4 +14,50 @@ export function effects(id, s) {
   if (s.spacing) rules.push(`${all}{line-height:1.85!important;letter-spacing:.1em!important;word-spacing:.2em!important}`)
   if (s.motion) rules.push(`${all},${all}::before,${all}::after{animation:none!important;transition:none!important}html{scroll-behavior:auto!important}`)
   return rules.join('\n')
+}
+
+// Measure every baseline before applying any scale so nested em sizes don't compound.
+export class FontScale {
+  constructor(id) {
+    this.attr = 'data-' + id.toLowerCase() + '-fontsize'
+    this.sheet = document.createElement('style')
+    this.observer = new MutationObserver(() => {
+      if (!this.frame) this.frame = requestAnimationFrame(() => this.refresh())
+    })
+    this.marked = []
+  }
+
+  set(scale) {
+    if (this.scale === scale) return
+    this.scale = scale
+    this.refresh()
+  }
+
+  refresh() {
+    cancelAnimationFrame(this.frame)
+    this.frame = 0
+    this.observer.disconnect()
+    this.sheet.remove()
+    for (const el of this.marked) el.removeAttribute(this.attr)
+    this.marked = []
+    if (this.scale === 1) return
+    const sizes = new Map()
+    for (const el of document.body.querySelectorAll('p,li,td,dd,blockquote,label,button,a,span,h1,h2,h3,h4,h5,h6,div,summary,pre')) {
+      if (el.hasAttribute(this.attr) || !Array.from(el.childNodes).some(n => n.nodeType === 3 && n.data.trim())) continue
+      const size = parseFloat(getComputedStyle(el).fontSize)
+      if (!sizes.has(size)) sizes.set(size, [])
+      sizes.get(size).push(el)
+    }
+    const rules = []
+    for (const [size, elements] of sizes) {
+      for (const el of elements) {
+        el.setAttribute(this.attr, size)
+        this.marked.push(el)
+      }
+      rules.push(`[${this.attr}="${size}"]{font-size:${size * this.scale}px!important}`)
+    }
+    this.sheet.textContent = rules.join('\n')
+    document.head.append(this.sheet)
+    this.observer.observe(document.body, {childList:true, subtree:true})
+  }
 }

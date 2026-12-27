@@ -31,7 +31,7 @@ function step(id, label) {
 export function panel(root) {
   root.innerHTML = `<style>${css}</style>
     <div id="mask" hidden></div><div id="lines" hidden></div>
-    <div id="caption" hidden></div>
+    <div id="caption" tabindex="0" role="region" aria-label="大字幕" hidden></div>
     <aside aria-label="无障碍阅读" hidden>
       <header><strong>无障碍阅读</strong>${button('collapse','收起')}${button('close','退出')}</header>
       <section>

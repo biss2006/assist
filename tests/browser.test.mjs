@@ -154,3 +154,67 @@ test('visual aids apply to new elements and restore original styles', async t =>
   await p.keyboard.press('Escape')
   assert.equal(await p.locator('#new').evaluate(el => getComputedStyle(el).color), 'rgb(255, 0, 0)')
 })
+
+const press = (page, id) => page.locator('[data-id="' + id + '"]').click()
+
+async function mockVoice(page) {
+  await page.evaluate(() => {
+    window.said = []
+    speechSynthesis.getVoices = () => [{localService:true,lang:'zh-CN',name:'测试',voiceURI:'one'}]
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+    speechSynthesis.speak = m => { said.push(m.text); window.lastMessage = m }
+    speechSynthesis.cancel = () => {}
+  })
+}
+
+test('missing and hidden content never falls back to page text', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.evaluate(() => { AssistEntry.config.content = '#missing' })
+  await press(p,'read')
+  await p.evaluate(() => {
+    document.querySelector('main').innerHTML = '<div style="display:none"><p id="missing" title="secret">hidden</p></div>'
+  })
+  await press(p,'read')
+  assert.deepEqual(await p.evaluate(() => said), [])
+})
+
+test('font uses original size, handles inserted text and restores on exit', async t => {
+  const p = await demo(t)
+  const el = p.locator('p').first()
+  await el.evaluate(n => n.style.fontSize = '32px')
+  await press(p,'font+')
+  assert.equal(await el.evaluate(n => getComputedStyle(n).fontSize), '35.2px')
+  await el.evaluate(n => n.insertAdjacentHTML('afterend','<p id="added" style="font-size:20px">new</p>'))
+  await p.waitForFunction(() => getComputedStyle(document.querySelector('#added')).fontSize === '22px')
+  await press(p,'close')
+  assert.equal(await el.evaluate(n => getComputedStyle(n).fontSize), '32px')
+})
+
+test('Escape dismisses modal without quitting assist', async t => {
+  const p = await demo(t)
+  await p.evaluate(() => document.body.appendChild(document.createElement('dialog')).showModal())
+  await p.keyboard.press('Escape')
+  assert.ok(await p.evaluate(() => AssistEntry.state.show && !document.querySelector('dialog').open))
+})
+
+test('caption scrolls, clears on leave and skips repeated parent', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.evaluate(() => {
+    document.querySelector('main').innerHTML = '<p>' + '测试'.repeat(150) + '</p>'
+    document.querySelector('main').style.height = '500px'
+  })
+  for (const id of ['hover','bigtext','collapse']) await press(p,id)
+  await p.locator('p').hover({position:{x:10,y:10}})
+  const cap = p.locator('#caption')
+  await cap.waitFor()
+  await p.locator('main').hover({position:{x:10,y:450}})
+  await p.waitForTimeout(240)
+  assert.equal(await p.evaluate(() => said.length),1)
+  await cap.hover()
+  await p.mouse.wheel(0,200)
+  await p.waitForFunction(() => AssistEntry.caption.scrollTop > 0)
+  await p.mouse.move(10,400)
+  await cap.waitFor({state:'hidden'})
+})

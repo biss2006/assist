@@ -3,6 +3,11 @@ const excluded = 'input,textarea,select,option,script,style,template,noscript,[c
 
 export function readableText(root, range, limit = Infinity) {
   if (!root || root.closest(excluded) || root.isContentEditable) return ''
+  for (let el = root; el; el = el.parentElement) {
+    const style = getComputedStyle(el)
+    if (style.display === 'none' || style.visibility !== 'visible' ||
+        style.contentVisibility === 'hidden' || style.opacity === '0') return ''
+  }
   const parts = []
   let length = 0
   function append(text) {
@@ -19,7 +24,7 @@ export function readableText(root, range, limit = Infinity) {
     }
     if (node.nodeType !== Node.ELEMENT_NODE || node.matches(excluded)) return
     const style = getComputedStyle(node)
-    if (style.display === 'none' || style.visibility === 'hidden') return
+    if (style.display === 'none' || style.visibility !== 'visible' || style.contentVisibility === 'hidden' || style.opacity === '0') return
     if (!range) {
       const name = node.getAttribute('aria-label') || (node.tagName === 'IMG' ? node.alt : '')
       if (name && (node === root && Number.isFinite(limit) || node.matches('img,svg,button,a,[role="img"]'))) return append(name)

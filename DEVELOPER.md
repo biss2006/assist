@@ -25,7 +25,7 @@ pnpm start
 </script>
 ```
 
-namespace 必须以英文字母开头，仅包含字母、数字、下划线、连字符。它也是容器 ID 和存储键。content 为正文 CSS 选择器，默认 main,article。每页挂载一个实例。若正文不存在会回退到 body，业务页应标记私密区域。
+namespace 必须以英文字母开头，仅包含字母、数字、下划线、连字符。它也是容器 ID 和存储键。content 为正文 CSS 选择器，默认 main,article。每页挂载一个实例。若正文不存在会提示没有可朗读的内容，业务页应标记私密区域。
 
 ## 接口
 

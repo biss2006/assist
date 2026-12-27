@@ -45,6 +45,11 @@
 
   function readableText(root, range, limit = Infinity) {
     if (!root || root.closest(excluded) || root.isContentEditable) return ''
+    for (let el = root; el; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (style.display === 'none' || style.visibility !== 'visible' ||
+          style.contentVisibility === 'hidden' || style.opacity === '0') return ''
+    }
     const parts = [];
     let length = 0;
     function append(text) {
@@ -61,7 +66,7 @@
       }
       if (node.nodeType !== Node.ELEMENT_NODE || node.matches(excluded)) return
       const style = getComputedStyle(node);
-      if (style.display === 'none' || style.visibility === 'hidden') return
+      if (style.display === 'none' || style.visibility !== 'visible' || style.contentVisibility === 'hidden' || style.opacity === '0') return
       if (!range) {
         const name = node.getAttribute('aria-label') || (node.tagName === 'IMG' ? node.alt : '');
         if (name && (node === root && Number.isFinite(limit) || node.matches('img,svg,button,a,[role="img"]'))) return append(name)
@@ -159,8 +164,6 @@
     const all = `:is(${page}, ${page} *)`;
     const rules = [`.${id}-hide,.qunar-assist-hide {display:none!important}`];
     if (s.zoom !== 1) rules.push(`${page}{zoom:${s.zoom}!important}`);
-    if (s.font !== 1) rules.push(`html {font-size:${s.font * 100}%!important}
-    ${all}:is(p,li,td,dd,blockquote,label,button) {font-size:1.125rem!important}`);
     if (s.cursor) rules.push(`${all}{cursor:url("data:image/svg+xml,${arrow}") 4 3,auto!important}`);
     if (s.contrast) rules.push(`html,body,${all}{background-color:#000!important;color:#fff!important;text-shadow:none!important;border-color:#fff!important}
     ${all}:is(a,a *){color:#ffed69!important}`);
@@ -170,7 +173,53 @@
     return rules.join('\n')
   }
 
-  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid transparent; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\nbutton:focus-visible { outline: 3px solid #ed8900; outline-offset: 1px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#caption {\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - 55px); height: 110px; width: 100%; box-shadow: 0 0 0 150vmax #06172aad; border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\r\n";
+  // Measure every baseline before applying any scale so nested em sizes don't compound.
+  class FontScale {
+    constructor(id) {
+      this.attr = 'data-' + id.toLowerCase() + '-fontsize';
+      this.sheet = document.createElement('style');
+      this.observer = new MutationObserver(() => {
+        if (!this.frame) this.frame = requestAnimationFrame(() => this.refresh());
+      });
+      this.marked = [];
+    }
+
+    set(scale) {
+      if (this.scale === scale) return
+      this.scale = scale;
+      this.refresh();
+    }
+
+    refresh() {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.observer.disconnect();
+      this.sheet.remove();
+      for (const el of this.marked) el.removeAttribute(this.attr);
+      this.marked = [];
+      if (this.scale === 1) return
+      const sizes = new Map();
+      for (const el of document.body.querySelectorAll('p,li,td,dd,blockquote,label,button,a,span,h1,h2,h3,h4,h5,h6,div,summary,pre')) {
+        if (el.hasAttribute(this.attr) || !Array.from(el.childNodes).some(n => n.nodeType === 3 && n.data.trim())) continue
+        const size = parseFloat(getComputedStyle(el).fontSize);
+        if (!sizes.has(size)) sizes.set(size, []);
+        sizes.get(size).push(el);
+      }
+      const rules = [];
+      for (const [size, elements] of sizes) {
+        for (const el of elements) {
+          el.setAttribute(this.attr, size);
+          this.marked.push(el);
+        }
+        rules.push(`[${this.attr}="${size}"]{font-size:${size * this.scale}px!important}`);
+      }
+      this.sheet.textContent = rules.join('\n');
+      document.head.append(this.sheet);
+      this.observer.observe(document.body, {childList:true, subtree:true});
+    }
+  }
+
+  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid transparent; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\nbutton:focus-visible { outline: 3px solid #ed8900; outline-offset: 1px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - 55px); height: 110px; width: 100%; box-shadow: 0 0 0 150vmax #06172aad; border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n";
 
   const icons = {
     read: 'M5 4l14 8-14 8z',
@@ -203,7 +252,7 @@
   function panel(root) {
     root.innerHTML = `<style>${css}</style>
     <div id="mask" hidden></div><div id="lines" hidden></div>
-    <div id="caption" hidden></div>
+    <div id="caption" tabindex="0" role="region" aria-label="大字幕" hidden></div>
     <aside aria-label="无障碍阅读" hidden>
       <header><strong>无障碍阅读</strong>${button('collapse','收起')}${button('close','退出')}</header>
       <section>
@@ -255,6 +304,7 @@
       this.style = document.createElement('style');
       document.head.append(this.style);
       this.host = document.createElement('div');
+      this.fonts = new FontScale(namespace);
       this.host.id = namespace;
       this.host.dataset.assistPrivate = '';
       document.body.append(this.host);
@@ -263,8 +313,14 @@
       this.root = root;
       this.status = root.querySelector('[role=status]');
       this.caption = root.getElementById('caption');
-      this.reader = new Reader(msg => this.status.textContent = msg, text => {
-        if (this.state.bigtext) this.caption.textContent = text;
+      this.reader = new Reader(msg => {
+        this.status.textContent = msg;
+        if (!this.reader.current && !this.reader.pending) this.continuous = false;
+      }, text => {
+        if (this.state.bigtext && this.continuous) {
+          this.caption.textContent = text;
+          this.caption.scrollTop = 0;
+        }
       }, this.events.signal);
       this.on(root, 'click', event => {
         const button = event.target.closest('button');
@@ -292,7 +348,9 @@
         this.show();
       });
       this.on(document, 'keydown', e => {
-        if (e.defaultPrevented) return
+        if (e.defaultPrevented || e.isComposing) return
+        if (e.key === 'Escape' && (e.target.closest?.('input,textarea,select,[contenteditable],[aria-expanded=true]') ||
+            [...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],.el-overlay')].some(el => el.getClientRects().length))) return
         if (e.key === 'Escape' && this.state.show) this.close();
         else if (e.altKey && e.shiftKey && e.code === 'KeyA') {
           e.preventDefault();
@@ -321,6 +379,9 @@
       prepare();
       if (document.readyState === 'loading') this.on(document, 'DOMContentLoaded', prepare);
       this.on(document, 'pointerover', e => this.inspect(e.target));
+      this.on(document, 'pointerout', e => {
+        if (!e.relatedTarget) this.inspect(null);
+      });
       this.on(document, 'focusin', e => this.inspect(e.target));
       this.on(document, 'pointermove', e => {
         if (!this.state.show || !(this.state.pointer || this.state.mask)) return
@@ -341,12 +402,21 @@
     inspect(target) {
       const s = this.state;
       clearTimeout(this.delay);
-      if (!s.show || !(s.hover || s.bigtext) || target === this.host || target === document.body ||
-          target === document.documentElement || target.closest?.(trigger)) return
+      if (!s.show || !(s.hover || s.bigtext) || target === this.host || this.continuous) return
+      if (!target || target === document.body || target === document.documentElement || target.closest?.(trigger)) {
+        this.lastText = '';
+        this.caption.textContent = '';
+        return
+      }
       this.delay = setTimeout(() => {
         if (!target.isConnected) return
         const text = readableText(target, null, 300);
-        if (s.bigtext) this.caption.textContent = text;
+        if (text && text === this.lastText) return
+        this.lastText = text;
+        if (s.bigtext) {
+          this.caption.textContent = text;
+          this.caption.scrollTop = 0;
+        }
         if (s.hover && text) this.reader.read(text, s.rate);
       }, 160);
     }
@@ -366,7 +436,8 @@
           s.hover = false;
           this.update();
           const selected = !window.getSelection()?.isCollapsed;
-          const text = selected ? selectionText() : readableText(document.querySelector(this.config.content) || document.body);
+          const text = selected ? selectionText() : readableText(document.querySelector(this.config.content));
+          this.continuous = !!text;
           this.reader.read(text, s.rate);
           return
         }
@@ -408,6 +479,7 @@
         root.querySelector(`[data-id="${key}-"]`).disabled = s[key] <= (key === 'rate' ? .75 : 1);
         root.querySelector(`[data-id="${key}+"]`).disabled = s[key] >= 2 || (key === 'zoom' && !CSS.supports('zoom', '1.1'));
       }
+      this.fonts.set(s.show ? s.font : 1);
       this.style.textContent = effects(this.config.namespace, s);
     }
 
@@ -436,6 +508,8 @@
 
     stop() {
       clearTimeout(this.delay);
+      this.lastText = '';
+      this.continuous = false;
       this.reader?.stop();
       if (this.status) this.status.textContent = hint;
     }
@@ -462,6 +536,7 @@
       this.stop();
       cancelAnimationFrame(this.frame);
       this.events.abort();
+      this.fonts?.set(1);
       this.style?.remove();
       this.host?.remove();
     }

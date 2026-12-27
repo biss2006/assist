@@ -1,6 +1,6 @@
 import { defaults, load, save } from './settings.js'
 import { Reader, readableText, selectionText } from './reader.js'
-import { effects } from './effects.js'
+import { effects, FontScale } from './effects.js'
 import { panel } from './panel.js'
 
 const trigger = '#assist-open,[data-assist-open]'
@@ -37,6 +37,7 @@ export default class Assist {
     this.style = document.createElement('style')
     document.head.append(this.style)
     this.host = document.createElement('div')
+    this.fonts = new FontScale(namespace)
     this.host.id = namespace
     this.host.dataset.assistPrivate = ''
     document.body.append(this.host)
@@ -45,8 +46,14 @@ export default class Assist {
     this.root = root
     this.status = root.querySelector('[role=status]')
     this.caption = root.getElementById('caption')
-    this.reader = new Reader(msg => this.status.textContent = msg, text => {
-      if (this.state.bigtext) this.caption.textContent = text
+    this.reader = new Reader(msg => {
+      this.status.textContent = msg
+      if (!this.reader.current && !this.reader.pending) this.continuous = false
+    }, text => {
+      if (this.state.bigtext && this.continuous) {
+        this.caption.textContent = text
+        this.caption.scrollTop = 0
+      }
     }, this.events.signal)
     this.on(root, 'click', event => {
       const button = event.target.closest('button')
@@ -74,7 +81,9 @@ export default class Assist {
       this.show()
     })
     this.on(document, 'keydown', e => {
-      if (e.defaultPrevented) return
+      if (e.defaultPrevented || e.isComposing) return
+      if (e.key === 'Escape' && (e.target.closest?.('input,textarea,select,[contenteditable],[aria-expanded=true]') ||
+          [...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],.el-overlay')].some(el => el.getClientRects().length))) return
       if (e.key === 'Escape' && this.state.show) this.close()
       else if (e.altKey && e.shiftKey && e.code === 'KeyA') {
         e.preventDefault()
@@ -103,6 +112,9 @@ export default class Assist {
     prepare()
     if (document.readyState === 'loading') this.on(document, 'DOMContentLoaded', prepare)
     this.on(document, 'pointerover', e => this.inspect(e.target))
+    this.on(document, 'pointerout', e => {
+      if (!e.relatedTarget) this.inspect(null)
+    })
     this.on(document, 'focusin', e => this.inspect(e.target))
     this.on(document, 'pointermove', e => {
       if (!this.state.show || !(this.state.pointer || this.state.mask)) return
@@ -123,12 +135,21 @@ export default class Assist {
   inspect(target) {
     const s = this.state
     clearTimeout(this.delay)
-    if (!s.show || !(s.hover || s.bigtext) || target === this.host || target === document.body ||
-        target === document.documentElement || target.closest?.(trigger)) return
+    if (!s.show || !(s.hover || s.bigtext) || target === this.host || this.continuous) return
+    if (!target || target === document.body || target === document.documentElement || target.closest?.(trigger)) {
+      this.lastText = ''
+      this.caption.textContent = ''
+      return
+    }
     this.delay = setTimeout(() => {
       if (!target.isConnected) return
       const text = readableText(target, null, 300)
-      if (s.bigtext) this.caption.textContent = text
+      if (text && text === this.lastText) return
+      this.lastText = text
+      if (s.bigtext) {
+        this.caption.textContent = text
+        this.caption.scrollTop = 0
+      }
       if (s.hover && text) this.reader.read(text, s.rate)
     }, 160)
   }
@@ -148,7 +169,8 @@ export default class Assist {
         s.hover = false
         this.update()
         const selected = !window.getSelection()?.isCollapsed
-        const text = selected ? selectionText() : readableText(document.querySelector(this.config.content) || document.body)
+        const text = selected ? selectionText() : readableText(document.querySelector(this.config.content))
+        this.continuous = !!text
         this.reader.read(text, s.rate)
         return
       }
@@ -190,6 +212,7 @@ export default class Assist {
       root.querySelector(`[data-id="${key}-"]`).disabled = s[key] <= (key === 'rate' ? .75 : 1)
       root.querySelector(`[data-id="${key}+"]`).disabled = s[key] >= 2 || (key === 'zoom' && !CSS.supports('zoom', '1.1'))
     }
+    this.fonts.set(s.show ? s.font : 1)
     this.style.textContent = effects(this.config.namespace, s)
   }
 
@@ -218,6 +241,8 @@ export default class Assist {
 
   stop() {
     clearTimeout(this.delay)
+    this.lastText = ''
+    this.continuous = false
     this.reader?.stop()
     if (this.status) this.status.textContent = hint
   }
@@ -244,6 +269,7 @@ export default class Assist {
     this.stop()
     cancelAnimationFrame(this.frame)
     this.events.abort()
+    this.fonts?.set(1)
     this.style?.remove()
     this.host?.remove()
   }
