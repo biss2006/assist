@@ -2,6 +2,8 @@
 
 为中文网站提供可收起的阅读面板。默认使用系统本地中文语音，图标、样式、大鼠标均内嵌在 JS 中。
 
+[网站接入与兼容性指南](docs/integration.md) · 含 Astro、Hexo、WordPress、React、Vue 示例，以及正文识别、隐私保护和故障排查。
+
 ## 接入
 
 复制 [dist/assist-entry.js](dist/assist-entry.js) 到自己网站的静态目录。下例假定放在 /assets/ 下。
