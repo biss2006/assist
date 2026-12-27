@@ -20,14 +20,32 @@ export function effects(id, s) {
   return rules.join('\n')
 }
 
+const fontTargets = 'p,li,td,dd,blockquote,label,button,a,span,h1,h2,h3,h4,h5,h6,div,summary,pre'
+
+function hasText(el) {
+  for (let child = el.firstChild; child; child = child.nextSibling) {
+    if (child.nodeType === Node.TEXT_NODE && child.data.trim()) return true
+  }
+  return false
+}
+
 // Measure every baseline before applying any scale so nested em sizes don't compound.
 export class FontScale {
   constructor(id, nonce) {
     this.attr = 'data-' + id.toLowerCase() + '-fontsize'
     this.sheet = document.createElement('style')
     if (nonce) this.sheet.nonce = nonce
-    this.observer = new MutationObserver(() => {
-      if (!this.frame) this.frame = requestAnimationFrame(() => this.refresh())
+    this.observer = new MutationObserver(records => {
+      if (this.frame) return
+      for (const record of records) {
+        // Updating a counter in place needs no new baseline unless text appears or disappears.
+        if (record.type === 'characterData') {
+          const el = record.target.parentElement
+          if (!el?.matches(fontTargets) || el.hasAttribute(this.attr) === hasText(el)) continue
+        }
+        this.frame = requestAnimationFrame(() => this.refresh())
+        break
+      }
     })
     this.marked = []
   }
@@ -47,8 +65,8 @@ export class FontScale {
     this.marked = []
     if (this.scale === 1) return
     const sizes = new Map()
-    for (const el of document.body.querySelectorAll('p,li,td,dd,blockquote,label,button,a,span,h1,h2,h3,h4,h5,h6,div,summary,pre')) {
-      if (el.hasAttribute(this.attr) || !Array.from(el.childNodes).some(n => n.nodeType === 3 && n.data.trim())) continue
+    for (const el of document.body.querySelectorAll(fontTargets)) {
+      if (el.hasAttribute(this.attr) || !hasText(el)) continue
       const size = parseFloat(getComputedStyle(el).fontSize)
       if (!sizes.has(size)) sizes.set(size, [])
       sizes.get(size).push(el)
@@ -63,6 +81,6 @@ export class FontScale {
     }
     this.sheet.textContent = rules.join('\n')
     document.head.append(this.sheet)
-    this.observer.observe(document.body, {childList:true, subtree:true})
+    this.observer.observe(document.body, {childList:true, characterData:true, subtree:true})
   }
 }

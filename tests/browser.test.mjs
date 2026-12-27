@@ -393,3 +393,24 @@ test('destroy disconnects panel sizing and prevents stale instance updates', asy
   })
   assert.deepEqual(result, [1, 0, false, true])
 })
+
+test('font scaling tracks text node edits without rescanning for counter updates', async t => {
+  const p = await demo(t)
+  await p.locator('main').evaluate(el => el.innerHTML = '<p id="counter" style="font-size:20px"> </p>')
+  await press(p,'font+')
+  const counter = p.locator('#counter')
+  await counter.evaluate(el => el.firstChild.data = '1')
+  await p.waitForFunction(() => getComputedStyle(document.getElementById('counter')).fontSize === '22px')
+  const refreshes = await counter.evaluate(async el => {
+    const fonts = AssistEntry.fonts
+    let count = 0
+    const refresh = fonts.refresh.bind(fonts)
+    fonts.refresh = () => { count++; refresh() }
+    el.firstChild.data = '2'
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return count
+  })
+  assert.equal(refreshes, 0)
+  await counter.evaluate(el => el.firstChild.data = ' ')
+  await p.waitForFunction(() => getComputedStyle(document.getElementById('counter')).fontSize === '20px')
+})
