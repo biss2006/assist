@@ -79,7 +79,7 @@
     const observer = new ResizeObserver(position);
     observer.observe(panel);
     app.on(window, 'resize', position);
-    app.on(app.events.signal, 'abort', () => observer.disconnect());
+    app.events.signal.addEventListener('abort', () => observer.disconnect(), { once:true });
     return s => {
       group.querySelectorAll('input,select').forEach(el => {
         el.value = s[el.name];
@@ -509,8 +509,10 @@
       }
       this.events = new AbortController();
       const listeners = new Map();
+      this.events.signal.addEventListener('abort', () => listeners.clear(), { once:true });
       this.message = {
         subscribe: (key, fn) => {
+          if (this.events.signal.aborted) return () => {}
           if (!listeners.has(key)) listeners.set(key, new Set());
           listeners.get(key).add(fn);
           return () => listeners.get(key)?.delete(fn)
@@ -780,6 +782,7 @@
     }
 
     update() {
+      if (this.events.signal.aborted) return
       save(this.config.namespace, this.state);
       if (this.root) {
         this.render();
@@ -788,6 +791,7 @@
     }
 
     show() {
+      if (this.events.signal.aborted) return
       this.state.show = true;
       this.collapsed = false;
       this.update();
@@ -804,6 +808,7 @@
     }
 
     reset() {
+      if (this.events.signal.aborted) return
       this.stop();
       this.state = { ...defaults, show: this.state.show };
       if (this.root) this.root.querySelector('#voice').value = '';
@@ -812,6 +817,7 @@
     }
 
     close() {
+      if (this.events.signal.aborted) return
       this.state.show = false;
       this.reset();
       this.opener?.focus({ preventScroll: true });
@@ -823,6 +829,7 @@
     }
 
     destroy() {
+      if (this.events.signal.aborted) return
       this.stop();
       cancelAnimationFrame(this.frame);
       this.events.abort();

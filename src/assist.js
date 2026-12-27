@@ -19,8 +19,10 @@ export default class Assist {
     }
     this.events = new AbortController()
     const listeners = new Map()
+    this.events.signal.addEventListener('abort', () => listeners.clear(), { once:true })
     this.message = {
       subscribe: (key, fn) => {
+        if (this.events.signal.aborted) return () => {}
         if (!listeners.has(key)) listeners.set(key, new Set())
         listeners.get(key).add(fn)
         return () => listeners.get(key)?.delete(fn)
@@ -290,6 +292,7 @@ export default class Assist {
   }
 
   update() {
+    if (this.events.signal.aborted) return
     save(this.config.namespace, this.state)
     if (this.root) {
       this.render()
@@ -298,6 +301,7 @@ export default class Assist {
   }
 
   show() {
+    if (this.events.signal.aborted) return
     this.state.show = true
     this.collapsed = false
     this.update()
@@ -314,6 +318,7 @@ export default class Assist {
   }
 
   reset() {
+    if (this.events.signal.aborted) return
     this.stop()
     this.state = { ...defaults, show: this.state.show }
     if (this.root) this.root.querySelector('#voice').value = ''
@@ -322,6 +327,7 @@ export default class Assist {
   }
 
   close() {
+    if (this.events.signal.aborted) return
     this.state.show = false
     this.reset()
     this.opener?.focus({ preventScroll: true })
@@ -333,6 +339,7 @@ export default class Assist {
   }
 
   destroy() {
+    if (this.events.signal.aborted) return
     this.stop()
     cancelAnimationFrame(this.frame)
     this.events.abort()

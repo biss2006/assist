@@ -73,7 +73,7 @@ export function preferences(app) {
   const observer = new ResizeObserver(position)
   observer.observe(panel)
   app.on(window, 'resize', position)
-  app.on(app.events.signal, 'abort', () => observer.disconnect())
+  app.events.signal.addEventListener('abort', () => observer.disconnect(), { once:true })
   return s => {
     group.querySelectorAll('input,select').forEach(el => {
       el.value = s[el.name]

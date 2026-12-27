@@ -370,3 +370,26 @@ test('hover reading stops when a descendant becomes private', async t => {
   })
   assert.deepEqual(await p.evaluate(() => said), ['公开。'])
 })
+
+test('destroy disconnects panel sizing and prevents stale instance updates', async t => {
+  const p = await demo(t)
+  await press(p,'font+')
+  const result = await p.evaluate(() => {
+    let disconnects = 0, updates = 0
+    const disconnect = ResizeObserver.prototype.disconnect
+    ResizeObserver.prototype.disconnect = function () {
+      disconnects++
+      return disconnect.call(this)
+    }
+    const app = AssistEntry
+    app.message.subscribe('openState', () => updates++)
+    const saved = localStorage.getItem(app.config.namespace)
+    app.destroy()
+    app.destroy()
+    app.show()
+    app.close()
+    app.message.publish('openState', false)
+    return [disconnects, updates, app.fonts.sheet.isConnected, saved === localStorage.getItem(app.config.namespace)]
+  })
+  assert.deepEqual(result, [1, 0, false, true])
+})
