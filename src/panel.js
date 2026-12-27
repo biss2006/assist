@@ -18,15 +18,15 @@ const icons = {
   reset: 'M3 11a9 9 0 1 1 2 7M3 4v7h7',
   open: 'M3 6h18M3 12h18M3 18h12'
 }
-function button(id, label, toggle = false) {
+function button(id, toggle = false) {
   return `<button type="button" data-id="${id}" ${toggle ? 'aria-pressed="false"' : ''}>
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[id]}"/></svg>${label}</button>`
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[id]}"/></svg><span data-t="${id}"></span></button>`
 }
-function step(id, label) {
-  return `<div class="step"><span>${label}</span>
-    <button type="button" data-id="${id}-" aria-label="降低${label}">−</button>
-    <output id="${id}" aria-label="${label}"></output>
-    <button type="button" data-id="${id}+" aria-label="提高${label}">+</button></div>`
+function step(id, decrease, increase) {
+  return `<div class="step"><span data-t="${id}"></span>
+    <button type="button" data-id="${id}-" data-label="${decrease}">−</button>
+    <output id="${id}" data-label="${id}"></output>
+    <button type="button" data-id="${id}+" data-label="${increase}">+</button></div>`
 }
 export function panel(root, nonce) {
   const style = document.createElement('style')
@@ -34,31 +34,35 @@ export function panel(root, nonce) {
   style.textContent = css
   root.innerHTML = `
     <div id="mask" hidden></div><div id="lines" hidden></div>
-    <div id="caption" tabindex="0" role="region" aria-label="大字幕" hidden></div>
-    <aside aria-label="无障碍阅读" hidden>
-      <header><strong title="拖动调整面板位置">无障碍阅读</strong>${button('collapse','收起')}${button('close','退出')}</header>
+    <div id="caption" tabindex="0" role="region" data-label="bigtext" hidden></div>
+    <aside data-label="panel" hidden>
+      <header><strong data-title="dragPanel" data-t="panel"></strong>${button('collapse')}${button('close')}</header>
       <section>
-        <div class="grid">${button('read','朗读选区或正文')}${button('stop','停止')}</div>
+        <div class="grid">${button('read')}${button('stop')}</div>
         <div role="status"></div>
         <div class="playback">
-          <button type="button" data-id="previous">上一句</button>
-          <button type="button" data-id="pause">暂停</button>
-          <button type="button" data-id="next">下一句</button>
+          <button type="button" data-id="previous" data-t="previous"></button>
+          <button type="button" data-id="pause" data-t="pause"></button>
+          <button type="button" data-id="next" data-t="next"></button>
         </div>
-        <details><summary>语音设置</summary>
-          <select id="voice" aria-label="本地中文语音"></select>
-          <button type="button" data-id="follow" aria-pressed="false">跟随朗读滚动</button>
+        <details><summary data-t="speechSettings"></summary>
+          <select id="voice" data-label="voice"></select>
+          <button type="button" data-id="follow" aria-pressed="false" data-t="follow"></button>
         </details>
-        ${step('rate','语速')}${step('zoom','页面缩放')}${step('font','字号')}
+        ${step('rate','decreaseRate','increaseRate')}
+        ${step('zoom','decreaseZoom','increaseZoom')}
+        ${step('font','decreaseFont','increaseFont')}
         <div class="tools">
-        ${Object.entries({hover:'指读',bigtext:'大字幕',mask:'阅读遮罩',pointer:'十字线',
-          cursor:'大鼠标',spacing:'宽间距',contrast:'高对比度',links:'突出链接',motion:'减少动画',left:'左侧停靠'})
-          .map(([id,label]) => button(id,label,true)).join('')}
+        ${['hover','bigtext','mask','pointer','cursor','spacing','contrast','links','motion','left']
+          .map(id => button(id,true)).join('')}
         </div>
         <details id="custom"></details>
+        <label><span data-t="language"></span>
+          <select id="locale"><option value="auto" data-t="automatic"></option></select>
+        </label>
       </section>
-      <footer>${button('reset','恢复默认')}</footer>
+      <footer>${button('reset')}</footer>
     </aside>
-    ${button('open','阅读设置')}`
+    ${button('open')}`
   root.prepend(style)
 }

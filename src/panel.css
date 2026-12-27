@@ -89,3 +89,7 @@ select { border: 1px solid #7893a5; color: var(--ink); background: white; border
 .launcher svg { width: 34px; height: 34px; pointer-events: none }
 .launcher:hover { background: #004e4b }
 .launcher:active { cursor: grabbing }
+
+button span, .playback button, .step span { min-width: 0; overflow-wrap: anywhere }
+button svg { flex-shrink: 0 }
+#locale { margin-top: 4px }

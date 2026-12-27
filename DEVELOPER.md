@@ -1,113 +1,103 @@
-# 开发与集成
+# Developing Assist
 
-使用 Node.js 26.x 和 pnpm 12.31.0。
+**English** · [简体中文](DEVELOPER.zh-CN.md) · [Home](README.md) · [Integration guide](docs/integration.md)
 
-```sh
+## Build and run
+
+Use Node.js 26.x and pnpm 12.31.0 from the repository root.
+
+~~~sh
 pnpm install --frozen-lockfile
 pnpm exec playwright install chromium
 pnpm test
 pnpm start
-```
+~~~
 
-开发地址为 http://127.0.0.1:3000/example/index.html 。单独执行 `pnpm build` 生成两个独立的 UMD 文件。测试会先构建，然后通过 Playwright 离线加载示例页。语音用模拟对象验证，不代表真机播放测试。
+Open [the local example](http://127.0.0.1:3000/example/index.html). Run `pnpm build` to generate both standalone UMD bundles. Tests build first and serve the example to Playwright offline. Speech tests use mocks. Verify actual voices and pronunciation on target devices.
 
-## 选择一个入口
+## Choose one entry point
 
-- assist-entry.js 自动挂载，浏览器全局 AssistEntry 是实例。加载脚本前可设置 window.AssistOptions。
-- assist.js 提供构造函数，适合在 SPA 挂载和卸载时管理实例。不要同时引入两个文件。
+- [assist-entry.js](dist/assist-entry.js) mounts automatically. Configure `window.AssistOptions` first. The global `AssistEntry` is the instance.
+- [assist.js](dist/assist.js) exposes the constructor. Use this when your app owns the mount and unmount lifecycle.
 
-```html
+~~~html
 <script src="/assets/assist.js"></script>
 <script>
   const reader = new AssistEntry({ namespace: 'wza-assist', content: '#article' })
   const unsubscribe = reader.message.subscribe('zoomState', value => console.log(value))
-  // 离开页面时调用 unsubscribe() 和 reader.destroy()
+  // On unmount, call unsubscribe() and reader.destroy().
 </script>
-```
+~~~
 
-namespace 必须以英文字母开头，仅包含字母、数字、下划线、连字符。它也是容器 ID 和存储键。content 为可选的正文 CSS 选择器，省略时自动识别。每页挂载一个实例。若正文不存在会提示没有可朗读的内容，业务页应标记私密区域。
+Use one instance per document. The namespace doubles as the host ID and storage key. Start with an ASCII letter and use only ASCII letters, digits, underscores and hyphens. Omit `content` for automatic detection. [Mark sensitive regions explicitly](docs/integration.md#article-selection-and-privacy).
 
-## 悬浮入口
+## Launcher
 
-自动挂载和构造函数均支持 `floating`，默认值为 `true`。已有的 #assist-open 和 [data-assist-open] 可与悬浮球同时使用。传入 `new AssistEntry({ floating: false })` 可关闭悬浮球，收起后仍显示原有的「阅读设置」按钮。调用 showTag() 后隐藏悬浮球，使用带 assist-href 的网站入口跳转。
+Both entry points default to `floating: true`. Existing `#assist-open` and `[data-assist-open]` controls keep working. With `floating: false`, minimizing still exposes the **Reading settings** button. The launcher uses `<namespace>:launcher` in local storage for the docking edge and relative height. Panel placement is independent.
 
-悬浮球在 localStorage 的 `<namespace>:launcher` 中保存停靠边和可用高度比例。窗口大小变化时位置随之调整。面板的拖动和左右停靠设置独立生效。
+## API
 
-## 接口
+For deferred scripts, call the API from a subsequent deferred script or a DOMContentLoaded listener.
 
-| 调用 | 作用 |
+| Method | Effect |
 | --- | --- |
-| show() / close() | 展开 / 退出并恢复样式 |
-| reset() / resetAction() | 恢复默认偏好 |
-| destroy() | 移除面板、页面样式和监听，停止朗读，保留偏好 |
-| message.subscribe(key, fn) | 监听变化，返回取消订阅函数 |
-| message.unsubscribe(key, fn) | 取消指定订阅，省略 fn 清除此事件的全部订阅 |
-| showTag() | 当前页作为跳转页，点击入口时打开同源的 assist-href 目标 |
+| `show()` / `close()` | Expand the panel or exit and restore the page |
+| `reset()` / `resetAction()` | Reset reading preferences |
+| `destroy()` | Stop speech and remove listeners, styles and the toolbar while retaining saved preferences |
+| `setLocale(tag)` | Switch UI and speech language. Pass `auto` to resume detection |
+| `routeChanged()` | Stop reading and clear captions on a same-URL view change |
+| `message.subscribe(key, fn)` | Listen for changes and return an unsubscribe function |
+| `message.unsubscribe(key, fn)` | Remove a listener. Omit fn to remove all listeners for that key |
+| `showTag()` | Hide the launcher and let site triggers navigate to same-origin assist-href targets |
 
-事件包括 openState 和 bigTextState（布尔值）、zoomState（缩放倍数）。若脚本使用 defer，请在它之后的 defer 脚本或 DOMContentLoaded 中调用 API。订阅后如需读取当前值，使用实例的 state.show、state.bigtext 和 state.zoom。
+Read `state.show`, `state.bigtext` and `state.zoom` for initial values. Subsequent events are `openState` and `bigTextState` (booleans), and `zoomState` (multiplier).
 
-## 从旧版迁移
+## Migrating older sites
 
-1. 替换旧脚本，去掉旧 CDN、外部语音配置和 cur 文件引用。原先绑定的 #assist-open 保留。旧的 .wza-assist-hide 和 .qunar-assist-hide 仍在开启时隐藏。
-2. 不再改写 long-text 节点，正文朗读自动分句。原先依赖生成 label 的代码需调整。原有工具条内部 DOM 已改为 Shadow DOM，请使用公开方法。
-3. 首次加载尝试迁移同名旧 Cookie。跨子域共享和旧的忽略页列表不再使用，跳转页请每次调用 showTag()。旧 domain 和 url 配置无效。
-4. 插件使用当前文档的语音合成队列。站点若也使用 speechSynthesis，请协调停止操作，避免 cancel() 打断其他朗读。
+1. Replace the old script. Remove legacy CDN, external voice and cursor references. Keep #assist-open. The original .wza-assist-hide and .qunar-assist-hide classes still hide content while enabled.
+2. Assist splits text into sentences without rewriting long-text nodes. Replace code that depends on generated labels or panel internals with public methods. The panel uses Shadow DOM.
+3. The first load attempts to migrate the legacy cookie with the same name. Cross-subdomain sharing, ignored page lists, domain and url options are retired. Call showTag() on each redirect page.
+4. Coordinate cancellations with other users of the same document’s speechSynthesis queue.
 
-## 业务网站
+## Site configuration
 
-加载脚本前可设置以下选项。使用构造函数时也可传入同样的对象。
-
-```js
+~~~js
 window.AssistOptions = {
   content: '#article',
   shortcuts: false,
   disabled: ['mask', 'pointer']
 }
-```
+~~~
 
-- shortcuts 默认开启，设为 false 禁用全局 Esc 和 Alt + Shift + A。
-- disabled 可列出 read（含指读）、hover、bigtext、zoom、font、contrast、mask、pointer、spacing、cursor、motion、links、left。仅用于界面功能配置。
-- 使用 CSP 时可传入服务端当次响应生成的 nonce。默认读取当前脚本的 nonce，需与 style-src 匹配。光标需允许 data: 图片。未适配强制 Trusted Types。
-- 页面缩放按 body 的直接子元素设置。固定浮层可在对应直接子元素加 data-assist-no-zoom。dialog、模态对话框和 .el-overlay 默认跳过，嵌套在缩放容器内的元素仍会受父级影响。
-- URL 变化会停止朗读并清空字幕。URL 不变的视图切换可在路由钩子调用实例的 routeChanged()。卸载时仍需调用 destroy()。
+The constructor accepts the same [options](docs/integration.md#configuration-and-api). Check CSP nonces, data URL cursor support and zoomed overlays before deploying. URL changes clear speech and captions. Call destroy() when a manually managed instance leaves the page.
 
-## 本地发布
+## Frameworks and verification
 
-1. 执行 `pnpm install --frozen-lockfile` 和 `pnpm exec playwright install chromium firefox webkit`。
-2. 更新 package.json 的三段式版本号，执行 `pnpm run test:firefox` 和 `pnpm run test:webkit` 复测。
-3. 执行 `pnpm run release:local`。构建及 Chromium 回归测试完成后，在 release/v版本号/ 生成两个独立入口和 manifest.json。重复执行将覆盖相同版本的本地文件。
-4. 选择一个入口复制到自己的静态目录。manifest.json 包含字节数和 SHA-384 完整性值，供核对部署文件。使用 SRI 时将对应的 integrity 值填入 script 标签，跨域使用还需配置 CORS。
+See [framework recipes](docs/integration.md#frameworks) for installation. The Chromium fixtures exercise Astro 6 ClientRouter navigation, Hexo 8 Markdown and EJS rendering, and React 19 and Vue 3 updates. PJAX tests dispatch native events. They do not cover all themes, jQuery-only plugins, SSR hydration or component libraries.
 
-release/ 已忽略，不会自动上传。仓库中的 dist/ 与源码一同提交。
+After installing the root dependencies and Chromium, run the separate fixture suite. The site frameworks stay out of the distributed bundles.
 
-## GitHub Actions
-
-- 推送到 main 或提交 Pull Request 时运行 CI，分别执行 Chromium、Firefox 和 WebKit（对应 Safari 内核）回归测试。本地可用 `pnpm run test:webkit` 复测。
-- 推送形如 `v0.1.0` 的标签时运行 Publish：校验标签与 package.json 版本一致，完成三套浏览器测试后生成产物，并以 GitHub Release 形式发布 assist.js、assist-entry.js 和 manifest.json。标签必须带 `v` 前缀。
-
-## 框架接入与验证范围
-
-- **Astro** 将脚本放到 `public/assist-entry.js`，公共布局中使用 `<script is:inline defer src="/assist-entry.js"></script>`。部署在子路径时请加上站点前缀。已用 Astro 6 ClientRouter 验证前进、返回、脚本重复执行和字体恢复。
-- **Hexo** 将脚本放在 `source/js/assist-entry.js`，EJS 布局中使用 `<script defer src="<%- url_for('/js/assist-entry.js') %>"></script>`。已用 Hexo 8 和 EJS 渲染 Markdown 验证正文朗读。PJAX 测试使用原生 document 事件模拟，未覆盖所有主题或仅由 jQuery 分发的事件。
-- **React 和 Vue** 建议将自动入口放在应用根节点外。已验证 React 19 和 Vue 3 组件更新、字号放大及退出恢复。手动创建实例的应用仍应在卸载时调用 destroy()。未覆盖 SSR 水合或所有组件库。
-
-重复执行自动入口会返回原实例，保留首次配置和事件订阅。工具条监测 html、head、body 下的直接子节点变化，重新挂载被移除的宿主或样式。监听 astro:before-swap 和 pjax:send 停止旧朗读，在 astro:page-load、pjax:end 和 pjax:complete 后重新检查入口。主动 destroy() 会关闭恢复机制。
-
-选区优先于正文。配置 `content` 后只查找该选择器的首个匹配元素，选择器无效、未匹配或目标不可读时停止。省略时依次查找以下各组中首个可见且未被排除的容器。
-
-1. `[data-assist-content]`
-2. `.post-content, .post-body, .entry-content, .vp-doc, .theme-doc-markdown, .markdown-body, [itemprop="articleBody"]`
-3. `main, [role="main"], article`
-
-自动模式略过导航、侧栏、#comments、.comments-area 和 [data-assist-skip]。不会回退到整个 body。使用自定义选择器或选区时仍保留私密区域过滤。
-
-### 本地框架测试
-
-在仓库根目录安装项目依赖和 Chromium 后执行以下命令。框架依赖仅用于测试站点，不进入工具条包。
-
-```sh
+~~~sh
 pnpm build
 cd tests/frameworks
 npm ci --ignore-scripts
 npm test
-```
+~~~
+
+## Add a language
+
+1. Copy [en.json](src/locales/en.json) to a BCP 47 filename such as `fr.json`. Translate the values, keeping each English key. Set `languageName` to the language’s own name.
+2. Import the file in [src/i18n.js](src/i18n.js) and register its translation object in `resources`. The selector uses that registry. Matching tries the full tag, then its primary language, then zh-CN. Speech requires a matching local voice.
+3. Add new keys to every catalog. Templates use `data-t` for text, `data-label` for accessible names and `data-title` for titles. Insert translated strings through textContent or attributes. Dynamic prompts use the instance’s t(key). The reader reports keys. Article text and device voice names come from outside the catalogs.
+4. Run `pnpm test` to check key format, parity and nonempty values. Check a 320px viewport, keyboard focus, accessible names, missing voice messages and real speech. Run `pnpm build` and commit both dist files.
+
+Both bundles embed i18next and the catalogs. Adding a right-to-left language also requires testing direction, docking and focus order.
+
+## Releases and CI
+
+1. Install dependencies with the frozen lockfile and run `pnpm exec playwright install chromium firefox webkit`.
+2. Update the three-part version in package.json. Run `pnpm run test:firefox` and `pnpm run test:webkit`.
+3. Run `pnpm run release:local`. After the build and Chromium checks, find both bundles and manifest.json in `release/v<version>/`. Repeating the command overwrites that local version. Git ignores release/ but tracks dist/.
+4. Deploy one entry point. The manifest includes file sizes and SHA-384 integrity strings. Configure CORS for cross-origin scripts using subresource integrity.
+
+[CI](.github/workflows/ci.yml) tests every branch push and pull request with Chromium, Firefox and WebKit. The Chromium job also runs the framework suite. [CI report](.github/workflows/ci-report.yml) updates the matching PR comment. Pushing a tag such as `v0.1.0` starts [Publish](.github/workflows/publish.yml). It checks the tag against package.json, runs the browser suites and publishes both bundles and the manifest as GitHub Release assets.

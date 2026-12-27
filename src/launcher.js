@@ -4,8 +4,8 @@ export function launcher(app) {
   if (!app.config.floating) return button
 
   button.className = 'launcher'
-  button.setAttribute('aria-label', '打开无障碍阅读')
-  button.title = '无障碍阅读（可拖动或用方向键移动）'
+  button.dataset.label = 'launcher'
+  button.dataset.title = 'moveLauncher'
   button.innerHTML = `<svg aria-hidden="true" viewBox="0 0 32 32">
     <circle cx="16" cy="6" r="3.5" fill="currentColor" stroke="none"/>
     <path d="M5 11Q16 15 27 11M16 14V19M10 28L16 19L22 28" stroke-width="3.5"/>

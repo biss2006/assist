@@ -1,3 +1,4 @@
+import { locales, resolveLocale, translator, translatePanel } from './i18n.js'
 import { navigation } from './navigation.js'
 import { launcher } from './launcher.js'
 import { defaults, load, save } from './settings.js'
@@ -7,12 +8,13 @@ import { preferences } from './preferences.js'
 import { panel } from './panel.js'
 
 const trigger = '#assist-open,[data-assist-open]'
-const hint = '选中文字后朗读，或直接朗读正文'
 
 export default class Assist {
-  constructor({ namespace = 'wza-assist', content, nonce = document.currentScript?.nonce, disabled = [], shortcuts = true, floating = true } = {}) {
-    if (!/^[a-zA-Z][\w-]*$/.test(namespace)) throw new Error('无效的工具条标识')
-    this.config = { namespace, content, nonce, shortcuts, floating }
+  constructor({ namespace = 'wza-assist', content, nonce = document.currentScript?.nonce, disabled = [], shortcuts = true, floating = true, locale = 'auto' } = {}) {
+    this.locale = resolveLocale(locale)
+    this.t = translator(this.locale)
+    if (!/^[a-zA-Z][\w-]*$/.test(namespace)) throw new Error(this.t('invalidNamespace'))
+    this.config = { namespace, content, nonce, shortcuts, floating, locale }
     this.disabled = new Set(disabled)
     this.state = load(namespace)
     for (const id of this.disabled) {
@@ -43,7 +45,7 @@ export default class Assist {
 
   mount() {
     const { namespace } = this.config
-    if (document.getElementById(namespace)) throw new Error('工具条标识已被使用')
+    if (document.getElementById(namespace)) throw new Error(this.t('duplicateNamespace'))
     this.style = document.createElement('style')
     if (this.config.nonce) this.style.nonce = this.config.nonce
     document.head.append(this.style)
@@ -74,23 +76,36 @@ export default class Assist {
     }
     root.querySelector('#custom').hidden = !root.querySelector('#custom label:not([hidden])')
     this.reader = new Reader(msg => {
-      this.status.textContent = msg
+      this.status.textContent = this.t(msg)
       if (!this.reader.queue) this.continuous = false
-      root.querySelector('[data-id=pause]').textContent = this.reader.paused ? '继续' : '暂停'
+      root.querySelector('[data-id=pause]').textContent = this.reader.paused ? this.t('resume') : this.t('pause')
     }, text => {
       if (this.state.bigtext && this.continuous) {
         this.caption.textContent = text
         this.caption.scrollTop = 0
       }
-    }, this.events.signal, () => this.state)
+    }, this.events.signal, () => this.state, this.locale)
     const voices = root.querySelector('#voice')
     const refreshVoices = () => {
-      voices.replaceChildren(new Option('自动选择本地中文语音',''))
+      voices.replaceChildren(new Option(this.t('autoVoice'),''))
       for (const v of this.reader.voices()) voices.add(new Option(v.name, v.voiceURI))
       voices.value = this.state.voice
       if (voices.selectedIndex < 0) voices.selectedIndex = 0
     }
-    refreshVoices()
+    this.refreshVoices = refreshVoices
+    const language = root.querySelector('#locale')
+    for (const tag of locales) {
+      const option = new Option(translator(tag)('languageName'), tag)
+      option.lang = tag
+      language.add(option)
+    }
+    this.on(language, 'change', () => this.setLocale(language.value))
+    const syncLanguage = () => this.setLocale(this.config.locale)
+    const observer = new MutationObserver(syncLanguage)
+    observer.observe(document.documentElement, {attributes:true, attributeFilter:['lang']})
+    this.events.signal.addEventListener('abort', () => observer.disconnect(), {once:true})
+    this.on(window, 'languagechange', syncLanguage)
+    syncLanguage()
     if (this.reader.synth) this.on(this.reader.synth, 'voiceschanged', refreshVoices)
     this.on(voices, 'change', () => {
       this.state.voice = voices.value
@@ -186,9 +201,33 @@ export default class Assist {
       })
     })
     this.collapsed ??= this.state.show
-    this.status.textContent = hint
+    this.status.textContent = this.t('hint')
     this.render()
     queueMicrotask(() => { if (!this.events.signal.aborted) this.notify() })
+  }
+
+  setLocale(value = 'auto') {
+    if (this.events.signal.aborted) return
+    this.config.locale = value || 'auto'
+    const locale = resolveLocale(this.config.locale)
+    const changed = this.locale !== locale
+    if (changed) {
+      this.locale = locale
+      this.t = translator(locale)
+    }
+    if (!this.root) return
+    this.root.querySelector('#locale').value = this.config.locale === 'auto' ? 'auto' : locale
+    if (!changed && this.host.lang === locale) return
+    if (changed) {
+      this.stop()
+      this.caption.textContent = ''
+      this.state.voice = ''
+    }
+    this.host.lang = locale
+    this.reader.locale = locale
+    translatePanel(this.root, this.t)
+    this.refreshVoices()
+    if (changed) this.render()
   }
 
   routeChanged() {
@@ -255,9 +294,9 @@ export default class Assist {
           if (id === 'left') s.x = s.y = -1
           if (id === 'hover') {
             this.stop()
-            if (s.hover) this.status.textContent = '指向文字或用键盘聚焦即可朗读'
+            if (s.hover) this.status.textContent = this.t('hoverHint')
           }
-          if (id === 'bigtext') this.caption.textContent = s.bigtext ? '指向需要阅读的文字' : ''
+          if (id === 'bigtext') this.caption.textContent = s.bigtext ? this.t('captionHint') : ''
         } else {
           const key = id.slice(0, -1)
           const step = key === 'rate' ? .25 : .1
@@ -281,7 +320,7 @@ export default class Assist {
     this.caption.hidden = !s.show || !s.bigtext
     root.querySelectorAll('[aria-pressed]').forEach(el => el.setAttribute('aria-pressed', s[el.dataset.id]))
     for (const key of ['rate', 'zoom', 'font']) {
-      root.getElementById(key).value = key === 'rate' ? s[key] + '×' : Math.round(s[key] * 100) + '%'
+      root.getElementById(key).value = key === 'rate' ? s[key] + this.t('speedUnit') : Math.round(s[key] * 100) + this.t('percentUnit')
       root.querySelector(`[data-id="${key}-"]`).disabled = s[key] <= (key === 'rate' ? .75 : 1)
       root.querySelector(`[data-id="${key}+"]`).disabled = s[key] >= 2 || (key === 'zoom' && !CSS.supports('zoom', '1.1'))
     }
@@ -321,8 +360,8 @@ export default class Assist {
     this.lastText = ''
     this.continuous = false
     this.reader?.stop()
-    if (this.root) this.root.querySelector('[data-id=pause]').textContent = '暂停'
-    if (this.status) this.status.textContent = hint
+    if (this.root) this.root.querySelector('[data-id=pause]').textContent = this.t('pause')
+    if (this.status) this.status.textContent = this.t('hint')
   }
 
   reset() {

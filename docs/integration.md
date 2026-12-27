@@ -1,130 +1,130 @@
-# Assist 网站接入与兼容性指南
+# Integrating Assist into a website
 
-适用于本分支的 [Assist 构建产物](../dist/)。如果你维护博客主题、CMS 或单页应用，建议先选一篇公开文章跑通入口和朗读，再验证列表页、登录页及站内跳转。
+**English** · [简体中文](integration.zh-CN.md) · [Home](../README.md) · [Developer guide](../DEVELOPER.md)
 
-[快速接入](#快速接入) · [工作原理](#工作原理) · [正文与隐私](#正文与隐私) · [框架接入](#框架接入) · [配置与接口](#配置与接口) · [上线检查](#上线检查) · [故障排查](#故障排查)
+Start on a public article. Check the reading controls, then test index pages, signed-in views and navigation. Use the [bundles](../dist/) from the same revision as this guide.
 
-## 快速接入
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Article selection and privacy](#article-selection-and-privacy) · [Frameworks](#frameworks) · [Configuration and API](#configuration-and-api) · [Launch checklist](#launch-checklist) · [Troubleshooting](#troubleshooting)
 
-复制 [assist-entry.js](../dist/assist-entry.js) 到网站静态目录。在公共布局的 head 里加载它。路径以网站实际公开地址为准。图标和样式已经打包，生产网站无需安装本项目的开发依赖。
+## Quick start
+
+Copy [assist-entry.js](../dist/assist-entry.js) into your static assets and include it in the shared layout. Adjust the URL for deployments under a subdirectory. The script includes all styles, icons and translations. You can deploy it without installing the development dependencies on your server.
 
 ~~~html
 <script defer src="/assets/assist-entry.js"></script>
 ~~~
 
-| 希望呈现的入口 | 操作 |
+| Launch from | Setup |
 | --- | --- |
-| 仅悬浮球 | 使用上面一行即可 |
-| 悬浮球和网站按钮 | 再添加带 data-assist-open 的按钮，见下例 |
-| 仅网站按钮 | 保留按钮，在脚本加载前设置 window.AssistOptions = { floating: false } |
+| Floating button | Load the script above |
+| Floating button and site navigation | Add a button with data-assist-open |
+| Site navigation only | Keep the button and set `window.AssistOptions = { floating: false }` before the script runs |
 
-### 用一篇文章验收
+### Test with one article
 
-将下例保存为测试页，通过同一站点的 HTTP 服务打开。脚本放在上面指定的路径。
+Save this page and serve it over HTTP alongside the script at the path above.
 
 ~~~html
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>阅读工具条验收页</title>
+  <title>Reading tools test</title>
   <script defer src="/assets/assist-entry.js"></script>
 </head>
 <body>
-  <nav><button type="button" data-assist-open>无障碍阅读</button></nav>
+  <nav><button type="button" data-assist-open>Reading tools</button></nav>
   <main>
     <article data-assist-content>
-      <h1>海边散步。</h1>
-      <p>沿着海岸往前走。</p>
-      <section data-assist-skip>相关推荐</section>
-      <section data-assist-private>仅用于隐私测试的示例文字</section>
+      <h1>A walk by the sea.</h1>
+      <p>Follow the coastline.</p>
+      <section data-assist-skip>Related stories</section>
+      <section data-assist-private>Sample private text</section>
     </article>
   </main>
 </body>
 </html>
 ~~~
 
-1. 首次访问，右侧有悬浮球。导航按钮和悬浮球都应打开同一块面板。
-2. 放大字号并收起，正文保持放大。重新展开并退出，字号恢复。拖动悬浮球到左侧，刷新后检查停靠位置。
-3. 清除选区，点击「朗读选区或正文」。有本地中文语音时，应听到「海边散步。沿着海岸往前走。」。再选中「相关推荐」并朗读，验证选区优先。私密区即使被选中也不应读出。
-4. 用 Tab 聚焦悬浮球，方向键移动，Enter 或空格展开。默认 Alt + Shift + A 切换开关。Esc 退出，部分表单和弹窗会优先处理 Esc。
+1. Open the page in a fresh session. The floating button and the navigation button should open the same panel.
+2. Increase **Font size** and minimize the panel. Text should stay enlarged. Reopen it and choose **Exit** to restore its size. Drag the launcher left, reload and check its position.
+3. Clear the selection and choose **Read selection or article**. With a local English voice, you should hear “A walk by the sea. Follow the coastline.” Select “Related stories” and try again. It should now play. Selecting the private text should never read it aloud.
+4. Tab to the launcher. Use arrow keys to move it and Enter or Space to open it. Alt + Shift + A toggles the toolbar. Esc exits unless a form, dialog or another control needs the key.
 
-若只需要一个自定义入口，也可用 id="assist-open"。多个入口使用 data-assist-open，避免重复 ID。推荐原生 button，尤其是通过脚本动态插入的入口。
+A single trigger may use `id="assist-open"`. For multiple triggers, use data-assist-open so IDs stay unique. Prefer native buttons, especially when adding triggers dynamically.
 
-## 工作原理
+## How it works
 
-浏览器在当前文档里操作已经渲染的 DOM。静态站点、服务端渲染站点和客户端应用可以加载同一个脚本，接入效果主要取决于正文结构和页面更新方式。
+Assist operates on the rendered DOM. Static, server-rendered and client-rendered sites can load the same script. The structure of the page and how it updates determine what the toolbar can read and change.
 
-| 阶段 | 内部行为 | 对使用者的影响 |
+| Stage | Behavior | Integration impact |
 | --- | --- | --- |
-| [初始化](../src/assist-entry.js) | 自动入口创建实例，必要时等待 DOMContentLoaded。同一窗口重复执行时复用实例 | 首次加载前完成配置。站内跳转不需要重复创建 |
-| [挂载](../src/assist.js) | body 中添加宿主，工具条放入 Shadow DOM | 主题 CSS 通常不会直接匹配面板内部按钮。页面正文仍会受增强样式影响 |
-| [视觉增强](../src/effects.js) | 向 head 插入样式。页面缩放作用于 body 直接子元素，字号放大以原计算字号为基准 | 字号放大与整页缩放的排版结果不同。开启字体增强后，DOM 结构变化可能触发全页字号重新测量 |
-| [朗读](../src/reader.js) | 按需遍历文本并分句，记录高亮范围，选用浏览器标记为本地的中文语音 | 系统语音、CSS 高亮与大字幕的可用性各自独立。语音合成队列与同页其他功能共享 |
-| [页面恢复](../src/navigation.js) | 监测 html、head、body 的直接子节点变化，尝试恢复被移除的宿主和样式 | 同一文档内保留实例、偏好和订阅。主动 destroy() 后停止恢复 |
+| [Initialization](../src/assist-entry.js) | Waits for the body if needed. Repeated execution reuses the current instance. | Configure before the first load. |
+| [Mounting](../src/assist.js) | Adds a host to body and places the controls in Shadow DOM. | Theme selectors generally cannot target internal buttons. Enhancements still affect site content. |
+| [Visual controls](../src/effects.js) | Adds styles to head. Zoom affects direct children of body. Font scaling uses original computed sizes. | Test both controls. Structural changes can trigger a new font measurement pass. |
+| [Speech](../src/reader.js) | Traverses content on demand and tracks ranges for highlighting. Uses local voices matching the selected language. | Speech, highlights and captions have different browser requirements. The speech queue is shared. |
+| [Recovery](../src/navigation.js) | Observes direct children of html, head and body to restore removed hosts or styles. | Same-document swaps preserve subscriptions and settings. Destroying the instance disables recovery. |
 
-### 页面切换
+### Navigation
 
-**整页刷新**会建立新文档。每个目标页面都要引入脚本。启用状态和阅读偏好按同源、同 namespace 保存，刷新后以收起状态恢复。业务脚本需要重新注册订阅。
+A full navigation creates a new document. Include the script on every destination and resubscribe to events. With the same origin and namespace, an enabled toolbar returns minimized after a reload.
 
-**局部导航**通常保留原文档。工具条监听 popstate、hashchange、pagehide 和可用的 Navigation API。不支持该 API 时还会定期检查 URL。发现路由变化后停止旧朗读、清空字幕。
+For same-document navigation, Assist listens for popstate, hashchange, pagehide and available Navigation API events. It also checks the URL periodically when the Navigation API is unavailable. A detected route change stops speech and clears stale captions.
 
-| document 上的原生事件 | 工具条处理 |
+| Native document events | Result |
 | --- | --- |
-| astro:before-swap、pjax:send | 停止旧朗读、清空字幕 |
-| astro:page-load、pjax:end、pjax:complete | 检查挂载状态并重新处理旧式入口 |
+| astro:before-swap, pjax:send | Stop old speech and clear captions |
+| astro:page-load, pjax:end, pjax:complete | Check mounting and prepare legacy triggers again |
 
-如果文章切换不改 URL，且主题仅通过 jQuery 分发内部事件，可在主题自己的切换回调中桥接原生事件。仅在确认主题没有分发这些原生事件时使用，避免重复执行。
+For same-URL swaps in themes that emit only jQuery events, call these functions from the theme’s own navigation callbacks. Skip the bridge when the theme already dispatches native events.
 
 ~~~js
-// 在主题开始替换文章之前调用
+// Call before the theme replaces the article.
 function beforeArticleSwap() {
   document.dispatchEvent(new Event('pjax:send'))
 }
 
-// 在主题完成 DOM 更新之后调用
+// Call when the theme finishes updating the DOM.
 function afterArticleSwap() {
   document.dispatchEvent(new Event('pjax:end'))
 }
 ~~~
 
-## 正文与隐私
+## Article selection and privacy
 
-### 朗读范围
+1. A nonempty selection takes priority even outside the article. Private regions remain excluded.
+2. With no selection and an explicit `content` selector, Assist reads the first match in document order. Invalid selectors, hidden first matches and missing elements stop reading. Commas in a CSS selector do not specify priority.
+3. Without `content`, Assist checks these groups in order. It picks the first eligible visible element in each group and never falls back to the entire body.
 
-1. 有非折叠选区时先读选区，即使它位于正文容器外。私密过滤仍生效。
-2. 没有选区且配置了 `content` 时，使用 document.querySelector 的第一个匹配项。选择器无效、没有匹配或首项隐藏时会停止并提示。逗号分隔的选择器按文档顺序匹配。
-3. 省略 `content` 时，按下表逐组查找。每组按文档顺序选取首个可见且未被排除的容器。找不到时不会改读整个 body。
-
-| 优先级 | 自动候选 |
+| Priority | Selectors |
 | --- | --- |
 | 1 | `[data-assist-content]` |
 | 2 | `.post-content, .post-body, .entry-content, .vp-doc, .theme-doc-markdown, .markdown-body, [itemprop="articleBody"]` |
 | 3 | `main, [role="main"], article` |
 
-自动识别略过 nav、aside、导航与辅助区域角色、#comments、.comments-area 和带 data-assist-skip 的区域。列表页若只读第一张卡片，可将 data-assist-content 放在整个列表上。详情页可放在单篇文章上。每页建议只标记一个首选容器。
+Automatic mode skips nav, aside, navigation and complementary roles, #comments, .comments-area and data-assist-skip regions. If only the first card plays on an index page, mark the list container. On an article page, mark the article itself. Prefer a single primary container.
 
-| 标记 | 用途 | 边界 |
+| Attribute | Purpose | Limit |
 | --- | --- | --- |
-| data-assist-content | 指定自动识别的首选正文 | 选区和显式 content 优先 |
-| data-assist-skip | 自动读正文时排除推荐、广告等 | 不限制手动选区、指读或显式 content |
-| data-assist-private | 从工具条朗读、指读和大字幕中排除区域 | 其他位置的副本、父节点 aria-label、title、图片 alt 需另行检查 |
-| data-assist-no-zoom | 排除页面缩放 | 仅作用于 body 直接子元素，无法抵消父元素缩放，也不关闭其他增强样式 |
+| data-assist-content | Preferred automatic article | Selections and explicit content take priority |
+| data-assist-skip | Skip related links or ads in automatic mode | Selection, hover and explicit content may still read them |
+| data-assist-private | Exclude a region from speech, hover reading and captions | Check duplicates, parent aria-label and title attributes, and image alt text separately |
+| data-assist-no-zoom | Exclude a direct body child from page zoom | Does not cancel ancestor zoom or other display adjustments |
 
-私密标记仅约束本工具。访问控制和脱敏仍由业务系统负责。用虚构数据验证，避免将真实个人信息放进日志、截图和测试用例。
+The site remains responsible for authorization and redaction. Use fictional data when testing private areas to avoid exposing personal details in logs or screenshots.
 
-## 框架接入
+## Frameworks
 
 ### Astro
 
-将文件放在 `public/assist-entry.js`。公共布局中用 is:inline 保留静态脚本，部署在子目录时使用 Astro 的 base。下例假设 slot 内容为整篇文章。
+Place the file in `public/assist-entry.js`. Keep the external script URL with is:inline and respect the configured base path. This layout assumes the slot contains the article.
 
 ~~~astro
 ---
 const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 ---
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <script is:inline defer src={base + '/assist-entry.js'}></script>
@@ -135,17 +135,17 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 </html>
 ~~~
 
-已有 ClientRouter 时保留原路由配置。无需为了工具条引入路由器或强制重复执行脚本。打开字号放大，再进入第二篇文章并返回，确认宿主只有一个、字号仍放大、朗读指向当前页面。参见[跳转测试页](../tests/frameworks/src/pages/next.astro)。
+Keep any existing ClientRouter. Assist requires no extra router or forced script reruns. Enlarge the text, navigate to another article and go back. Check for one host, preserved font scaling and speech from the current document. See the [navigation fixture](../tests/frameworks/src/pages/next.astro).
 
 ### Hexo
 
-将文件放在 `source/js/assist-entry.js`。在 EJS 主题公共布局的结束 body 标签之前引入。优先使用主题提供的自定义脚本入口，降低主题升级时的冲突风险。
+Place the script in `source/js/assist-entry.js`. In an EJS theme, include it before the closing body tag in the shared layout. Prefer a supported theme customization hook to reduce merge conflicts on upgrades.
 
 ~~~ejs
 <script defer src="<%- url_for('/js/assist-entry.js') %>"></script>
 ~~~
 
-文章模板可沿用 .post-body 或 .post-content。如果主题将广告、评论也放在该容器内，建议收窄范围。
+Use an existing .post-body or .post-content container. If it includes ads or comments, narrow the target.
 
 ~~~ejs
 <article>
@@ -154,11 +154,11 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '')
 </article>
 ~~~
 
-此例只自动朗读正文。需要朗读标题时，将标记移到 article。保留 UTF-8 声明，重新生成静态文件，检查生成页面的脚本地址是否包含正确的站点前缀。启用 PJAX 的主题还需验证局部跳转。参见[测试主题](../tests/frameworks/themes/test/layout/page.ejs)。
+To include the title, move data-assist-content to article. Keep a UTF-8 declaration. Regenerate the site and check the script URL on nested pages. Test local navigation separately for PJAX themes. See the [EJS fixture](../tests/frameworks/themes/test/layout/page.ejs).
 
-### WordPress 与其他服务端 CMS
+### WordPress and other CMS platforms
 
-以下为 WordPress 接入建议，尚未在真实 WordPress 站点验证。将脚本放进当前主题的 assets 目录，在子主题 functions.php 的 PHP 代码中注册前台脚本。主题需要正常调用 wp_footer()。
+This WordPress recipe has not been tested against a live installation. Place the script under assets in the active child theme. Add this hook within the PHP section of functions.php. The theme must call wp_footer().
 
 ~~~php
 add_action('wp_enqueue_scripts', function () {
@@ -171,19 +171,19 @@ add_action('wp_enqueue_scripts', function () {
 });
 ~~~
 
-检查文章页是否有 .entry-content。对于 Typecho、Halo、Hugo 等系统，先定位公共布局，再使用对应的静态资源 URL 帮助函数引入脚本。刷新页面缓存后检查最终 HTML，确认脚本标签没有被转义为正文。
+Look for .entry-content in the rendered article. For Typecho, Halo or Hugo, locate the shared layout and use the platform’s static asset URL helper. Refresh caches and inspect the resulting HTML for escaped script tags.
 
-### React、Vue 与服务端渲染
+### React, Vue and server rendering
 
-全站启用时，建议在应用根节点外的公共 HTML 模板加载自动入口。朗读时会查询当前 DOM，各路由可在模板里标记自己的正文。
+For a site-wide toolbar, load the automatic script outside the app root. Assist finds the current article when reading starts, so each route can mark its own content.
 
-仅部分页面需要工具条时，可改用 [assist.js](../dist/assist.js)。确保在组件挂载前加载，且不要同时引入 assist-entry.js。
+For component-managed instances, load [assist.js](../dist/assist.js) before mounting. Use only this entry point in the document.
 
 ~~~html
 <script src="/assets/assist.js"></script>
 ~~~
 
-React 客户端组件示例。
+React client component
 
 ~~~jsx
 import { useEffect } from 'react'
@@ -197,7 +197,7 @@ export function ReadingTools() {
 }
 ~~~
 
-Vue 3 页面组件示例。
+Vue 3 page component
 
 ~~~vue
 <script setup>
@@ -211,11 +211,11 @@ onBeforeUnmount(() => tools?.destroy())
 </script>
 ~~~
 
-两例均假定页面提供 id="article"。每页只保留一个负责实例的组件。使用 Next.js 或 Nuxt 异步加载器时，须等脚本加载成功后再实例化。服务端渲染期间不要访问 window。上述手动生命周期示例属于接入建议，自动化测试覆盖的是 React 和 Vue 动态内容与自动入口的配合。
+Both examples expect an element with id="article". Give one component ownership of the instance. In Next.js or Nuxt, wait for the client script’s load callback before constructing the toolbar. Avoid window access during server rendering. The integration suite tests dynamic React and Vue content with automatic mounting. These manual lifecycle examples are suggested patterns.
 
-## 配置与接口
+## Configuration and API
 
-选择一种加载方式。自动入口读取 window.AssistOptions，绑定后 window.AssistEntry 是实例。手动入口导出构造函数，将同样的配置对象传给 new window.AssistEntry(options)。
+For automatic mounting, set window.AssistOptions first. For manual mounting, pass the same object to the constructor.
 
 ~~~html
 <script>
@@ -230,20 +230,36 @@ onBeforeUnmount(() => tools?.destroy())
 <script defer src="/assets/assist-entry.js"></script>
 ~~~
 
-上述示例固定读取 #article。若不同页面使用不同正文结构，删掉 content 选项，改用模板标记。
+This configuration limits article reading to #article. When templates differ across routes, omit content and mark individual containers instead.
 
-| 参数 | 默认值 | 使用说明 |
+| Option | Default | Behavior |
 | --- | --- | --- |
-| namespace | wza-assist | 宿主 ID 和偏好存储键。以英文字母开头，后续只含英文字母、数字、下划线或连字符，避免与页面 ID 重名 |
-| content | 自动识别 | 正文 CSS 选择器。不要传空字符串来表示自动 |
-| floating | true | false 隐藏常驻悬浮球，收起时仍保留「阅读设置」按钮 |
-| shortcuts | true | false 关闭全局 Esc 和 Alt + Shift + A |
-| disabled | 空数组 | 隐藏指定功能。可选 read、hover、bigtext、zoom、font、contrast、mask、pointer、spacing、cursor、motion、links、left。read 同时禁用指读 |
-| nonce | 当前脚本的 nonce（可用时） | 传给动态添加的样式。手动延迟实例化时建议显式传入 |
+| locale | auto | Initial language. Accepts zh-CN, en, auto and regional variants |
+| namespace | wza-assist | Unique host ID and storage key. Start with an ASCII letter. Use letters, digits, underscores or hyphens |
+| content | Automatic | CSS selector. Omit the option for detection instead of passing an empty string |
+| floating | true | False hides the persistent launcher. Minimizing still exposes Reading settings |
+| shortcuts | true | False disables global Esc and Alt + Shift + A handling |
+| disabled | Empty array | Hides read, hover, bigtext, zoom, font, contrast, mask, pointer, spacing, cursor, motion, links or left when listed. Disabling read also disables hover |
+| nonce | Current script nonce when available | Applied to injected styles. Pass explicitly when instantiating later under CSP |
 
-### 控制面板和监听状态
+### Language selection
 
-使用 defer 加载自动入口时，可在后续 defer 脚本中操作实例，或在 DOMContentLoaded 后调用。
+Automatic mode follows html lang and falls back to navigator.language if the attribute is absent. It follows changes to lang during SPA navigation. English variants such as en-GB use English. Chinese tags currently use Simplified Chinese. Unknown or malformed tags fall back to zh-CN.
+
+The panel language selector overrides automatic detection for the current instance. A full reload reads the initial configuration again. For persistent choices, supply the site’s saved locale at startup. An actual language change stops speech, clears captions and refreshes local voices while preserving display preferences. Assist does not translate site content or change the document language.
+
+Run this after automatic initialization, or call the same methods on your manual instance.
+
+~~~js
+const tools = window.AssistEntry
+tools.setLocale('en')
+console.log(tools.locale) // en
+tools.setLocale('auto')
+~~~
+
+### Panel and events
+
+With defer, use a subsequent deferred script or a DOMContentLoaded listener.
 
 ~~~js
 document.addEventListener('DOMContentLoaded', () => {
@@ -253,42 +269,42 @@ document.addEventListener('DOMContentLoaded', () => {
   const update = enabled => button.classList.toggle('reading-enabled', enabled)
   update(tools.state.show)
   const unsubscribe = tools.message.subscribe('openState', update)
-  // 如果应用会在同一文档里移除这个按钮，在组件卸载时调用 unsubscribe()
+  // Call unsubscribe() when the component owning this button unmounts.
 })
 ~~~
 
-openState 表示阅读功能是否启用，收起面板后仍为 true。zoomState 是缩放倍数，bigTextState 是大字幕开关。订阅后需要初值时直接读取 state.show、state.zoom、state.bigtext。不要直接修改 state 来更新界面。
+openState stays true while minimized. zoomState reports the zoom multiplier. bigTextState tracks captions. Read state.show, state.zoom and state.bigtext for initial values. Use public methods to apply changes.
 
-| 调用 | 预期结果 |
+| Call | Result |
 | --- | --- |
-| show() | 启用并展开面板 |
-| reset() | 恢复阅读默认值，保留当前启用状态 |
-| close() | 退出并重置阅读偏好，恢复页面样式 |
-| destroy() | 停止、移除面板与监听，保留已保存偏好。需要再次使用时重新初始化 |
-| showTag() | 用于跳转页，隐藏悬浮球，点击带 assist-href 的网站入口跳往同源 HTTP(S) 地址。目标页面也须加载脚本 |
+| show() | Enable and expand |
+| reset() | Reset preferences while keeping the enabled state |
+| close() | Exit, reset reading preferences and restore page styles |
+| destroy() | Stop speech and remove the panel and listeners. Keep saved preferences until the next initialization |
+| showTag() | Hide the launcher and follow same-origin HTTP(S) assist-href destinations from site triggers. Load Assist on the destination too |
 
-阅读偏好保存在 localStorage 的 namespace 键中。悬浮球停靠边和相对高度单独保存在 `<namespace>:launcher`。浏览器阻止存储时，仅当前页面生效。跨协议、域名或端口不会共享同一份 localStorage。
+Local storage holds preferences under the namespace and launcher position under `<namespace>:launcher`. Blocked storage limits settings to the current page. Protocol, host and port must match to share storage.
 
-## 上线检查
+## Launch checklist
 
-- [ ] 检查首页、文章页、列表页实际请求的脚本地址，确认响应是 JavaScript，且每个文档只使用一种入口。
-- [ ] 测试桌面和窄屏。移动悬浮球、放大字号、缩放页面，打开站内菜单、登录框和固定弹窗，确认关闭按钮仍可触达。
-- [ ] 开启高对比度后检查链接、选中项、禁用按钮与图标。大范围颜色覆盖可能削弱组件原有的状态区分。
-- [ ] 正文、手动选区、指读和大字幕分别测试。检查账号区、订单摘要、图片替代文本和折叠内容。
-- [ ] 朗读中跳转到新文章，再返回、刷新、退出。确认旧朗读停止，页面只有一个入口宿主，退出后站点样式恢复。
-- [ ] 在目标设备上实际试听本地语音。网站若也使用 speechSynthesis，应协调停止操作，否则取消队列可能中断同一文档中的其他朗读。
-- [ ] CSP 站点应由服务端为当次响应生成 nonce 并匹配脚本和样式策略。大鼠标需要允许 data: 图片。强制 Trusted Types 的站点需单独验证。不要为接入而关闭整站安全策略。
+- [ ] Check script URLs on home, article and index pages. Verify JavaScript responses and one entry point per page.
+- [ ] Test desktop and narrow screens. Move the launcher, change font size and zoom, and check that menus, sign-in dialogs and close buttons remain usable.
+- [ ] Verify selected and disabled states, icons and links under high contrast.
+- [ ] Check article reading, selections, hover and captions separately. Include private summaries, duplicate text, alt text and collapsed sections.
+- [ ] Navigate during playback. Go back, reload and exit. Look for stale speech, duplicate hosts and leftover styles.
+- [ ] Test actual voices. Coordinate speechSynthesis cancellation with other readers sharing the document queue.
+- [ ] Under CSP, match per-response nonces to script and style policies. The large cursor needs data URL images. Test enforced Trusted Types separately. Keep site security policies enabled.
 
-### 自动化验证范围
+### Automated coverage
 
-| 场景 | 现有覆盖 | 仍需站点验证 |
+| Fixture | Tested | Verify on your site |
 | --- | --- | --- |
-| 通用浏览器 | Chromium、Firefox、WebKit 的[浏览器回归](../tests/browser.test.mjs) | 真机触控、系统语音、读屏软件 |
-| Astro 6 | Chromium 中的 ClientRouter 跳转、返回、脚本重复执行、字号恢复 | 自定义路由、视图过渡、特殊缓存策略 |
-| Hexo 8 | Chromium 中的 Markdown、EJS 和正文识别 | 各主题真实 PJAX 插件及脚本加载顺序 |
-| React 19、Vue 3 | Chromium 中组件更新、字号放大与退出恢复 | 服务端水合、弹窗组件库及虚拟列表 |
+| [Browser suite](../tests/browser.test.mjs) | Chromium, Firefox, WebKit | Physical touch input, system voices and screen readers |
+| Astro 6 | Chromium ClientRouter navigation, back, repeated scripts and font restoration | Custom transitions and caches |
+| Hexo 8 | Chromium with Markdown and EJS | Theme-specific PJAX and script ordering |
+| React 19 and Vue 3 | Chromium component updates, scaling and exit | SSR hydration, component libraries and virtual lists |
 
-[框架测试代码](../tests/frameworks/integration.mjs)使用模拟语音。按[开发说明](../DEVELOPER.md)安装 Node.js、pnpm、项目依赖和 Chromium 后，从仓库根目录执行以下命令。框架依赖仅安装在测试目录。
+[Framework tests](../tests/frameworks/integration.mjs) use mock speech. Follow [development setup](../DEVELOPER.md) to install Node.js, pnpm, dependencies and Chromium. From the repository root, run the following commands.
 
 ~~~sh
 pnpm test
@@ -297,28 +313,29 @@ npm ci --ignore-scripts
 npm test
 ~~~
 
-## 故障排查
+## Troubleshooting
 
-在出现问题的页面打开开发者工具。下面的命令适用于默认 namespace，只输出状态和计数。
+For automatic mounting with the default namespace, run this in the affected page’s console. It prints counts and status without article text.
 
 ~~~js
 console.table({
   entry: typeof window.AssistEntry,
   hosts: document.querySelectorAll('#wza-assist').length,
   markedArticles: document.querySelectorAll('[data-assist-content]').length,
-  localChineseVoices: window.speechSynthesis?.getVoices()
-    .filter(v => v.localService && /^zh([-_]|$)/i.test(v.lang)).length
+  matchingLocalVoices: window.speechSynthesis?.getVoices()
+    .filter(v => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] ===
+      window.AssistEntry?.locale?.split('-')[0]).length
 })
 ~~~
 
-| 现象 | 排查顺序 |
+| Symptom | Check |
 | --- | --- |
-| 看不到入口 | entry 为 undefined 时检查脚本地址、控制台和 CSP。为 function 时确认是否加载了手动入口却没有实例化。宿主存在时检查 floating、showTag() 和页面是否已经展开面板 |
-| 提示没有正文 | 清除选区，检查 content 是否指向首个隐藏元素、空容器或已过期的 ID。动态内容渲染完成后再试 |
-| 只读第一张卡片 | 将 data-assist-content 从单张卡片移到列表父节点，或显式指定列表容器 |
-| 能显示字幕但没有声音 | 等待语音列表加载后再次检查 localChineseVoices。若仍为 0，安装或启用系统本地中文语音。工具条不会自动切换到云端语音 |
-| 跳转后入口消失 | 确认目标页面也引入脚本。局部导航时检查是否误调 destroy()、是否触发原生导航事件、是否有其他脚本持续删除宿主 |
-| 弹窗错位 | 检查被缩放的 body 直接子元素，必要时把弹窗挂载到独立的 data-assist-no-zoom 容器，或通过 disabled 关闭 zoom |
-| 更新后仍显示旧版 | 检查静态文件指纹、浏览器缓存、服务工作线程和 CDN。确认部署的是本次构建的 dist 文件，再完整刷新文档 |
+| No launcher | If entry is undefined, check the script URL, console and CSP. A function indicates the constructor bundle. If the host exists, check floating, showTag() and whether the panel is expanded |
+| No readable content | Clear the selection and inspect the first match for content. Wait for dynamic data and check visibility |
+| Only one card plays | Mark the whole list or supply its selector |
+| Captions work but speech is silent | Wait for voices to load. If matchingLocalVoices remains zero, install a matching local system voice. Assist does not use network voices |
+| Launcher disappears on navigation | Check destination scripts, unexpected destroy() calls, native events and scripts that repeatedly remove the host |
+| A dialog moves under zoom | Mount the overlay in a direct body child with data-assist-no-zoom, or disable zoom |
+| An upgrade appears unchanged | Check the deployed dist file, cache keys, service workers and CDN. Reload the whole document |
 
-**能力边界**　默认遍历当前文档的常规 DOM。跨域 iframe、封闭 Shadow DOM、Canvas 绘制文本及 PDF 阅读器不能假定可直接读取。站点仍应提供语义结构、键盘导航、图片替代文本和充分的对比度。接入工具条本身不能证明站点符合无障碍标准。
+Assist reads the current document’s regular DOM. Check cross-origin frames, closed shadow roots, canvas text and PDF viewers separately. Keep semantic structure, keyboard navigation, image alternatives and contrast in your accessibility plan. Installing a toolbar alone cannot establish compliance.

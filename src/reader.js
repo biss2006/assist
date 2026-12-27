@@ -1,3 +1,6 @@
+// A period ends a sentence only before whitespace or the end of a text node.
+const sentencePattern = /(?:(?!\.(?=\s|$))[^。！？；!?]){1,100}(?:[。！？；!?]|\.(?=\s|$))?|[。！？；!?]|\.(?=\s|$)/gu
+
 // All three reading modes share the same exclusions.
 const excluded = 'input,textarea,select,option,script,style,template,noscript,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"],[data-assist-private],[aria-hidden="true"],[hidden]'
 
@@ -88,7 +91,7 @@ export function* sentences(selector, range) {
   let text = '', spans = []
   for (const part of fragments(root, range, false, auto)) {
     let offset = part.start
-    for (const match of part.text.matchAll(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu)) {
+    for (const match of part.text.matchAll(sentencePattern)) {
       const piece = match[0]
       if (part.node && piece.trim()) {
         const span = new Range()
@@ -100,7 +103,7 @@ export function* sentences(selector, range) {
       }
       offset += piece.length
       text += piece
-      if (text.length >= 100 || /[。！？；!?]$/.test(piece)) {
+      if (text.length >= 100 || /[。！？；!?.]$/.test(piece)) {
         if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans }
         text = ''
         spans = []
@@ -111,10 +114,11 @@ export function* sentences(selector, range) {
 }
 
 export class Reader {
-  constructor(report, caption, signal, options) {
+  constructor(report, caption, signal, options, locale) {
     this.report = report
     this.caption = caption
     this.options = options
+    this.locale = locale
     this.synth = window.speechSynthesis
     this.synth?.addEventListener('voiceschanged', () => {
       if (this.pending && this.voices().length) this.pending()
@@ -122,7 +126,8 @@ export class Reader {
   }
 
   voices() {
-    return (this.synth?.getVoices() || []).filter(v => v.localService && /^zh([-_]|$)/i.test(v.lang))
+    const language = this.locale.split('-')[0]
+    return (this.synth?.getVoices() || []).filter(v => v.localService && v.lang?.toLowerCase().split(/[-_]/)[0] === language)
   }
 
   cancel() {
@@ -154,7 +159,7 @@ export class Reader {
     this.index += delta
     if (!this.history[this.index]) {
       const item = this.queue.next().value
-      if (!item) return this.finish(this.index ? '朗读结束' : '没有可朗读的内容')
+      if (!item) return this.finish(this.index ? 'finished' : 'empty')
       this.history.push(item)
       if (this.history.length > 50) {
         this.history.shift()
@@ -176,7 +181,7 @@ export class Reader {
     clearTimeout(this.timer)
     this.pending = null
     this.paused = true
-    this.report('已暂停')
+    this.report('paused')
   }
 
   play() {
@@ -184,11 +189,11 @@ export class Reader {
     this.paused = false
     clearTimeout(this.timer)
     this.pending = null
-    if (!this.synth || !window.SpeechSynthesisUtterance) return this.finish('此浏览器不支持语音朗读')
+    if (!this.synth || !window.SpeechSynthesisUtterance) return this.finish('unsupported')
     if (this.voices().length) return this.speak()
     this.pending = () => this.speak()
     this.timer = setTimeout(this.pending, 1800)
-    this.report('正在加载本地语音')
+    this.report('loading')
   }
 
   speak() {
@@ -197,11 +202,11 @@ export class Reader {
     const options = this.options()
     const voices = this.voices()
     const voice = voices.find(v => v.voiceURI === options.voice) ||
-      voices.find(v => /^zh[-_]CN$/i.test(v.lang)) || voices[0]
-    if (!voice) return this.finish('未找到本地中文语音，请安装系统中文语音包')
+      voices.find(v => v.lang.replace('_', '-').toLowerCase() === this.locale.toLowerCase()) || voices[0]
+    if (!voice) return this.finish('missingVoice')
     const { text, spans, hoverTarget, originalText } = this.history[this.index]
     if (hoverTarget && readableText(hoverTarget) !== originalText) {
-      return this.finish('正文已变化，请重新朗读')
+      return this.finish('changed')
     }
     if (spans.length) {
       const elements = spans.map(({node}) => node.nodeType === 1 ? node : node.parentElement)
@@ -211,7 +216,7 @@ export class Reader {
           node.nodeType === Node.TEXT_NODE
             ? range.startContainer !== node || range.toString() !== original
             : accessibleName(node) !== original)) {
-        return this.finish('正文已变化，请重新朗读')
+        return this.finish('changed')
       }
       if (CSS.highlights && window.Highlight) CSS.highlights.set('assist-reading', new Highlight(...spans.map(s => s.range)))
       if (options.follow) {
@@ -227,21 +232,21 @@ export class Reader {
     msg.lang = voice.lang
     msg.rate = options.rate
     this.caption(text)
-    this.report('正在朗读')
+    this.report('speaking')
     msg.onend = () => {
       if (this.current !== msg) return
       this.current = null
       this.move(1)
     }
     msg.onerror = () => {
-      if (this.current === msg) this.finish('朗读失败，请检查系统语音设置')
+      if (this.current === msg) this.finish('failed')
     }
     this.synth.speak(msg)
   }
 }
 
 function* sentencesOfText(text, hoverTarget) {
-  for (const [piece] of text.matchAll(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu)) {
+  for (const [piece] of text.matchAll(sentencePattern)) {
     yield { text:piece, spans:[], hoverTarget, originalText:text }
   }
 }
