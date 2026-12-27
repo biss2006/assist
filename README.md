@@ -13,7 +13,7 @@
 
 多个入口可用 `<button type="button" data-assist-open>阅读设置</button>`。旧版 div 入口仍可使用，动态插入的入口请用原生 button。
 
-直接打开 [示例页](example/index.html) 即可试用。正式接入建议使用同源静态文件。如使用自己的 CDN，把脚本路径改成发布后的固定版本地址。项目不会自动发布到任何平台。
+直接打开 [示例页](example/index.html) 即可试用。正式接入建议使用同源静态文件。如使用自己的 CDN，把脚本路径改成固定版本地址；推送版本标签后会在 GitHub Releases 发布对应产物。
 
 ## 使用
 

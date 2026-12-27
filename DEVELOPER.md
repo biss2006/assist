@@ -67,9 +67,14 @@ window.AssistOptions = {
 
 ## 本地发布
 
-1. 执行 `pnpm install --frozen-lockfile` 和 `pnpm exec playwright install chromium firefox`。
-2. 更新 package.json 的三段式版本号，执行 `pnpm run test:firefox` 复测。
+1. 执行 `pnpm install --frozen-lockfile` 和 `pnpm exec playwright install chromium firefox webkit`。
+2. 更新 package.json 的三段式版本号，执行 `pnpm run test:firefox` 和 `pnpm run test:webkit` 复测。
 3. 执行 `pnpm run release:local`。构建及 Chromium 回归测试完成后，在 release/v版本号/ 生成两个独立入口和 manifest.json。重复执行将覆盖相同版本的本地文件。
 4. 选择一个入口复制到自己的静态目录。manifest.json 包含字节数和 SHA-384 完整性值，供核对部署文件。使用 SRI 时将对应的 integrity 值填入 script 标签，跨域使用还需配置 CORS。
 
 release/ 已忽略，不会自动上传。仓库中的 dist/ 与源码一同提交。
+
+## GitHub Actions
+
+- 推送到 main 或提交 Pull Request 时运行 CI，分别执行 Chromium、Firefox 和 WebKit（对应 Safari 内核）回归测试。本地可用 `pnpm run test:webkit` 复测。
+- 推送形如 `v0.1.0` 的标签时运行 Publish：校验标签与 package.json 版本一致，完成三套浏览器测试后生成产物，并以 GitHub Release 形式发布 assist.js、assist-entry.js 和 manifest.json。标签必须带 `v` 前缀。

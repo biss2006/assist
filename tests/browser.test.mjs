@@ -1,10 +1,14 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { chromium, firefox } from 'playwright'
+import { chromium, firefox, webkit } from 'playwright'
 import { resolve } from 'node:path'
 
+const browserTypes = { chromium, firefox, webkit }
+const browserName = process.env.ASSIST_BROWSER || 'chromium'
+if (!browserTypes[browserName]) throw Error('Unsupported browser: ' + browserName)
+
 let browser
-before(async () => { browser = await (process.env.ASSIST_BROWSER === 'firefox' ? firefox : chromium).launch() })
+before(async () => { browser = await browserTypes[browserName].launch() })
 after(async () => browser.close())
 
 async function demo(t, width = 1280) {
