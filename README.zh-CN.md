@@ -76,6 +76,7 @@
 
 | 主题 | 简体中文 | English |
 | --- | --- | --- |
+| 无障碍测试和人工复核 | [无障碍声明](docs/accessibility.zh-CN.md) | [Accessibility](docs/accessibility.md) |
 | 安装、隐私和常见问题 | [接入与排错](docs/integration.zh-CN.md) | [Integration guide](docs/integration.md) |
 | Astro、Hexo、WordPress、React 和 Vue | [框架示例](docs/integration.zh-CN.md#框架接入) | [Framework examples](docs/integration.md#frameworks) |
 | 配置与接口 | [配置说明](docs/integration.zh-CN.md#配置与接口) | [Options and API](docs/integration.md#configuration-and-api) |

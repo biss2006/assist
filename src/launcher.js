@@ -1,6 +1,8 @@
 // Keep docking separate from reading preferences so exiting doesn't move the button.
 export function launcher(app) {
   const button = app.root.querySelector('[data-id=open]')
+  const controls = app.root.getElementById('moveButton')
+  controls.hidden = !app.config.floating
   if (!app.config.floating) return button
 
   button.className = 'launcher'
@@ -68,17 +70,21 @@ export function launcher(app) {
     if (moved && e.detail) e.stopPropagation()
     moved = false
   })
-  app.on(button, 'keydown', e => {
-    if (drag || e.altKey || e.ctrlKey || e.metaKey) return
-    switch (e.key) {
-      case 'ArrowLeft': left = true; break
-      case 'ArrowRight': left = false; break
-      case 'ArrowUp': ratio = Math.max(0, ratio - .1); break
-      case 'ArrowDown': ratio = Math.min(1, ratio + .1); break
+  function move(direction) {
+    switch (direction) {
+      case 'Left': left = true; break
+      case 'Right': left = false; break
+      case 'Up': ratio = Math.max(0, ratio - .1); break
+      case 'Down': ratio = Math.min(1, ratio + .1); break
       default: return
     }
-    e.preventDefault()
     dock(true)
+  }
+  app.on(controls, 'click', e => move(e.target.closest('button')?.dataset.move))
+  app.on(button, 'keydown', e => {
+    if (drag || e.altKey || e.ctrlKey || e.metaKey || !e.key.startsWith('Arrow')) return
+    e.preventDefault()
+    move(e.key.slice(5))
   })
   return button
 }

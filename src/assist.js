@@ -63,7 +63,7 @@ export default class Assist {
     this.display = preferences(this)
     if (this.disabled.has('read')) {
       this.disabled.add('hover')
-      for (const el of root.querySelectorAll('.grid,.playback,details:not(#custom),#rate,[role=status]')) {
+      for (const el of root.querySelectorAll('.grid,.playback,#speech,#rate,[role=status]')) {
         (el.closest('.step') || el).hidden = true
       }
     }
@@ -83,6 +83,7 @@ export default class Assist {
       if (this.state.bigtext && this.continuous) {
         this.caption.textContent = text
         this.caption.scrollTop = 0
+        this.revealFocus(document.activeElement)
       }
     }, this.events.signal, () => this.state, this.locale)
     const voices = root.querySelector('#voice')
@@ -114,7 +115,7 @@ export default class Assist {
     })
     this.on(root, 'click', event => {
       const button = event.target.closest('button')
-      if (button) this.action(button.dataset.id)
+      if (button?.dataset.id) this.action(button.dataset.id)
     })
     this.on(root, 'mousedown', e => {
       if (e.target.closest('[data-id=read]')) e.preventDefault()
@@ -123,7 +124,6 @@ export default class Assist {
       const opener = event.target.closest?.(trigger)
       if (!opener) return
       event.preventDefault()
-      this.opener = opener
       if (this.redirect) {
         const href = opener.getAttribute('assist-href')
         if (href) {
@@ -135,7 +135,7 @@ export default class Assist {
         }
         return
       }
-      this.show()
+      this.show(opener)
     })
     this.on(document, 'keydown', e => {
       if (e.defaultPrevented || e.isComposing) return
@@ -189,7 +189,10 @@ export default class Assist {
     this.on(document, 'pointerout', e => {
       if (!e.relatedTarget) this.inspect(null)
     })
-    this.on(document, 'focusin', e => this.inspect(e.target))
+    this.on(document, 'focusin', e => {
+      this.inspect(e.target)
+      this.revealFocus(e.target)
+    })
     this.on(document, 'pointermove', e => {
       if (!this.state.show || !(this.state.pointer || this.state.mask)) return
       this.x = e.clientX
@@ -236,6 +239,26 @@ export default class Assist {
     if (this.caption) this.caption.textContent = ''
   }
 
+  // Avoid covering a keyboard user's next control without moving focus back.
+  revealFocus(target) {
+    this.host.removeAttribute('data-avoid')
+    if (!target || target === this.host || !target.matches?.(':focus-visible')) return
+    const rect = target.getBoundingClientRect()
+    const covers = el => {
+      if (el.hidden || !el.offsetWidth) return false
+      const box = el.getBoundingClientRect()
+      return box.left <= rect.left && box.right >= rect.right &&
+        box.top <= rect.top && box.bottom >= rect.bottom
+    }
+    if (covers(this.root.querySelector('aside'))) {
+      this.collapsed = true
+      this.render()
+    }
+    if (covers(this.launcher) || covers(this.caption)) {
+      this.host.setAttribute('data-avoid', rect.top < innerHeight / 2 ? 'bottom' : 'top')
+    }
+  }
+
   inspect(target) {
     const s = this.state
     clearTimeout(this.delay)
@@ -253,6 +276,7 @@ export default class Assist {
       if (s.bigtext) {
         this.caption.textContent = text
         this.caption.scrollTop = 0
+        this.revealFocus(document.activeElement)
       }
       if (s.hover && text) this.reader.read(text, target)
     }, 160)
@@ -320,9 +344,16 @@ export default class Assist {
     this.caption.hidden = !s.show || !s.bigtext
     root.querySelectorAll('[aria-pressed]').forEach(el => el.setAttribute('aria-pressed', s[el.dataset.id]))
     for (const key of ['rate', 'zoom', 'font']) {
-      root.getElementById(key).value = key === 'rate' ? s[key] + this.t('speedUnit') : Math.round(s[key] * 100) + this.t('percentUnit')
-      root.querySelector(`[data-id="${key}-"]`).disabled = s[key] <= (key === 'rate' ? .75 : 1)
-      root.querySelector(`[data-id="${key}+"]`).disabled = s[key] >= 2 || (key === 'zoom' && !CSS.supports('zoom', '1.1'))
+      const output = root.getElementById(key)
+      const value = key === 'rate' ? s[key] + this.t('speedUnit') : Math.round(s[key] * 100) + this.t('percentUnit')
+      if (output.value !== value) output.value = value
+      const minus = root.querySelector(`[data-id="${key}-"]`)
+      const plus = root.querySelector(`[data-id="${key}+"]`)
+      const focused = root.activeElement
+      minus.disabled = s[key] <= (key === 'rate' ? .75 : 1)
+      plus.disabled = s[key] >= 2 || (key === 'zoom' && !CSS.supports('zoom', '1.1'))
+      if (focused === minus && minus.disabled) plus.focus()
+      if (focused === plus && plus.disabled) minus.focus()
     }
     this.display(s)
     this.fonts.set(s.show ? s.font : 1)
@@ -347,8 +378,9 @@ export default class Assist {
     }
   }
 
-  show() {
+  show(opener = document.activeElement) {
     if (this.events.signal.aborted) return
+    if (opener && opener !== this.host && opener !== document.body) this.opener = opener
     this.state.show = true
     this.collapsed = false
     this.update()
@@ -377,7 +409,9 @@ export default class Assist {
     if (this.events.signal.aborted) return
     this.state.show = false
     this.reset()
-    this.opener?.focus({ preventScroll: true })
+    const target = this.opener?.isConnected ? this.opener : this.launcher
+    target?.focus({ preventScroll: true })
+    this.opener = null
   }
 
   showTag() {

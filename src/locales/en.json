@@ -73,5 +73,12 @@
   "missingVoice": "No local English voice found. Install an English voice on your device.",
   "changed": "The text has changed. Start reading again.",
   "speaking": "Reading aloud",
-  "failed": "Reading failed. Check your device’s speech settings."
+  "failed": "Reading failed. Check your device’s speech settings.",
+  "position": "Position",
+  "movePanel": "Move panel",
+  "moveButton": "Move launcher",
+  "goLeft": "Left",
+  "goRight": "Right",
+  "goUp": "Up",
+  "goDown": "Down"
 }

@@ -20,7 +20,7 @@ export function preferences(app) {
     <label><span data-t="palette"></span><select name="palette">${Object.keys(palettes).map(key =>
       `<option value="${key}" data-t="${key}"></option>`).join('')}</select></label>
     ${Object.entries(ranges).map(([key,[min,max,step]]) =>
-      `<label><span data-t="${key}"></span><output></output><input type="range" name="${key}" min="${min}" max="${max}" step="${step}"></label>`).join('')}
+      `<label><span data-t="${key}"></span><span class="value" aria-hidden="true"></span><input type="range" name="${key}" min="${min}" max="${max}" step="${step}"></label>`).join('')}
     <label><span data-t="captionTop"></span><select name="captionTop"><option value="false" data-t="bottom"></option><option value="true" data-t="top"></option></select></label>
     <label><span data-t="captionLight"></span><select name="captionLight"><option value="false" data-t="navy"></option><option value="true" data-t="light"></option></select></label>`
   app.on(group, 'input', e => {
@@ -54,15 +54,31 @@ export function preferences(app) {
     panel.style.left = 'clamp(0px,' + x + 'px,100% - ' + panel.offsetWidth + 'px)'
     panel.style.top = Math.max(0,Math.min(y,innerHeight - panel.offsetHeight)) + 'px'
   }
+  app.on(root.getElementById('movePanel'), 'click', e => {
+    const direction = e.target.closest('button')?.dataset.move
+    if (!direction) return
+    const dx = {Left:-32, Right:32}[direction] || 0
+    const dy = {Up:-32, Down:32}[direction] || 0
+    app.state.x = Math.max(0, Math.min(panel.offsetLeft + dx, innerWidth - panel.offsetWidth))
+    app.state.y = Math.max(0, Math.min(panel.offsetTop + dy, innerHeight - panel.offsetHeight))
+    app.update()
+  })
   app.on(handle, 'pointerdown', e => {
-    if (e.button !== 0) return
-    drag = { x:e.clientX - panel.offsetLeft, y:e.clientY - panel.offsetTop }
+    if (!e.isPrimary || e.button !== 0 || drag) return
+    drag = { originalX:app.state.x, originalY:app.state.y, x:e.clientX - panel.offsetLeft, y:e.clientY - panel.offsetTop }
     handle.setPointerCapture(e.pointerId)
   })
   app.on(handle, 'pointermove', e => {
     if (!drag || !handle.hasPointerCapture(e.pointerId)) return
     app.state.x = Math.max(0,Math.min(e.clientX - drag.x,innerWidth - panel.offsetWidth))
     app.state.y = Math.max(0,Math.min(e.clientY - drag.y,innerHeight - panel.offsetHeight))
+    position()
+  })
+  app.on(handle, 'pointercancel', () => {
+    if (!drag) return
+    app.state.x = drag.originalX
+    app.state.y = drag.originalY
+    drag = null
     position()
   })
   app.on(handle, 'lostpointercapture', () => {
@@ -76,7 +92,11 @@ export function preferences(app) {
   return s => {
     group.querySelectorAll('input,select').forEach(el => {
       el.value = s[el.name]
-      if (el.type === 'range') el.previousElementSibling.value = el.value + app.t(ranges[el.name][3])
+      if (el.type === 'range') {
+        const value = el.value + app.t(ranges[el.name][3])
+        el.previousElementSibling.textContent = value
+        el.setAttribute('aria-valuetext', value)
+      }
     })
     const mask = root.getElementById('mask')
     mask.style.setProperty('--height', s.band + 'px')

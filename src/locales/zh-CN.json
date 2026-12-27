@@ -73,5 +73,12 @@
   "missingVoice": "未找到本地中文语音，请安装系统中文语音包",
   "changed": "正文已变化，请重新朗读",
   "speaking": "正在朗读",
-  "failed": "朗读失败，请检查系统语音设置"
+  "failed": "朗读失败，请检查系统语音设置",
+  "position": "位置设置",
+  "movePanel": "移动面板",
+  "moveButton": "移动悬浮球",
+  "goLeft": "向左",
+  "goRight": "向右",
+  "goUp": "向上",
+  "goDown": "向下"
 }

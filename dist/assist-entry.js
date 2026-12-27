@@ -2702,7 +2702,14 @@ SOFTWARE.
     missingVoice: "未找到本地中文语音，请安装系统中文语音包",
     changed: "正文已变化，请重新朗读",
     speaking: "正在朗读",
-    failed: "朗读失败，请检查系统语音设置"
+    failed: "朗读失败，请检查系统语音设置",
+    position: "位置设置",
+    movePanel: "移动面板",
+    moveButton: "移动悬浮球",
+    goLeft: "向左",
+    goRight: "向右",
+    goUp: "向上",
+    goDown: "向下"
   };
 
   var en = {
@@ -2780,7 +2787,14 @@ SOFTWARE.
     missingVoice: "No local English voice found. Install an English voice on your device.",
     changed: "The text has changed. Start reading again.",
     speaking: "Reading aloud",
-    failed: "Reading failed. Check your device’s speech settings."
+    failed: "Reading failed. Check your device’s speech settings.",
+    position: "Position",
+    movePanel: "Move panel",
+    moveButton: "Move launcher",
+    goLeft: "Left",
+    goRight: "Right",
+    goUp: "Up",
+    goDown: "Down"
   };
 
   const resources = { 'zh-CN': {translation:zh}, en: {translation:en} };
@@ -2857,6 +2871,8 @@ SOFTWARE.
   // Keep docking separate from reading preferences so exiting doesn't move the button.
   function launcher(app) {
     const button = app.root.querySelector('[data-id=open]');
+    const controls = app.root.getElementById('moveButton');
+    controls.hidden = !app.config.floating;
     if (!app.config.floating) return button
 
     button.className = 'launcher';
@@ -2924,17 +2940,21 @@ SOFTWARE.
       if (moved && e.detail) e.stopPropagation();
       moved = false;
     });
-    app.on(button, 'keydown', e => {
-      if (drag || e.altKey || e.ctrlKey || e.metaKey) return
-      switch (e.key) {
-        case 'ArrowLeft': left = true; break
-        case 'ArrowRight': left = false; break
-        case 'ArrowUp': ratio = Math.max(0, ratio - .1); break
-        case 'ArrowDown': ratio = Math.min(1, ratio + .1); break
+    function move(direction) {
+      switch (direction) {
+        case 'Left': left = true; break
+        case 'Right': left = false; break
+        case 'Up': ratio = Math.max(0, ratio - .1); break
+        case 'Down': ratio = Math.min(1, ratio + .1); break
         default: return
       }
-      e.preventDefault();
       dock(true);
+    }
+    app.on(controls, 'click', e => move(e.target.closest('button')?.dataset.move));
+    app.on(button, 'keydown', e => {
+      if (drag || e.altKey || e.ctrlKey || e.metaKey || !e.key.startsWith('Arrow')) return
+      e.preventDefault();
+      move(e.key.slice(5));
     });
     return button
   }
@@ -2961,7 +2981,7 @@ SOFTWARE.
     <label><span data-t="palette"></span><select name="palette">${Object.keys(palettes).map(key =>
       `<option value="${key}" data-t="${key}"></option>`).join('')}</select></label>
     ${Object.entries(ranges).map(([key,[min,max,step]]) =>
-      `<label><span data-t="${key}"></span><output></output><input type="range" name="${key}" min="${min}" max="${max}" step="${step}"></label>`).join('')}
+      `<label><span data-t="${key}"></span><span class="value" aria-hidden="true"></span><input type="range" name="${key}" min="${min}" max="${max}" step="${step}"></label>`).join('')}
     <label><span data-t="captionTop"></span><select name="captionTop"><option value="false" data-t="bottom"></option><option value="true" data-t="top"></option></select></label>
     <label><span data-t="captionLight"></span><select name="captionLight"><option value="false" data-t="navy"></option><option value="true" data-t="light"></option></select></label>`;
     app.on(group, 'input', e => {
@@ -2995,15 +3015,31 @@ SOFTWARE.
       panel.style.left = 'clamp(0px,' + x + 'px,100% - ' + panel.offsetWidth + 'px)';
       panel.style.top = Math.max(0,Math.min(y,innerHeight - panel.offsetHeight)) + 'px';
     };
+    app.on(root.getElementById('movePanel'), 'click', e => {
+      const direction = e.target.closest('button')?.dataset.move;
+      if (!direction) return
+      const dx = {Left:-32, Right:32}[direction] || 0;
+      const dy = {Up:-32, Down:32}[direction] || 0;
+      app.state.x = Math.max(0, Math.min(panel.offsetLeft + dx, innerWidth - panel.offsetWidth));
+      app.state.y = Math.max(0, Math.min(panel.offsetTop + dy, innerHeight - panel.offsetHeight));
+      app.update();
+    });
     app.on(handle, 'pointerdown', e => {
-      if (e.button !== 0) return
-      drag = { x:e.clientX - panel.offsetLeft, y:e.clientY - panel.offsetTop };
+      if (!e.isPrimary || e.button !== 0 || drag) return
+      drag = { originalX:app.state.x, originalY:app.state.y, x:e.clientX - panel.offsetLeft, y:e.clientY - panel.offsetTop };
       handle.setPointerCapture(e.pointerId);
     });
     app.on(handle, 'pointermove', e => {
       if (!drag || !handle.hasPointerCapture(e.pointerId)) return
       app.state.x = Math.max(0,Math.min(e.clientX - drag.x,innerWidth - panel.offsetWidth));
       app.state.y = Math.max(0,Math.min(e.clientY - drag.y,innerHeight - panel.offsetHeight));
+      position();
+    });
+    app.on(handle, 'pointercancel', () => {
+      if (!drag) return
+      app.state.x = drag.originalX;
+      app.state.y = drag.originalY;
+      drag = null;
       position();
     });
     app.on(handle, 'lostpointercapture', () => {
@@ -3017,7 +3053,11 @@ SOFTWARE.
     return s => {
       group.querySelectorAll('input,select').forEach(el => {
         el.value = s[el.name];
-        if (el.type === 'range') el.previousElementSibling.value = el.value + app.t(ranges[el.name][3]);
+        if (el.type === 'range') {
+          const value = el.value + app.t(ranges[el.name][3]);
+          el.previousElementSibling.textContent = value;
+          el.setAttribute('aria-valuetext', value);
+        }
       });
       const mask = root.getElementById('mask');
       mask.style.setProperty('--height', s.band + 'px');
@@ -3410,7 +3450,7 @@ SOFTWARE.
     }
   }
 
-  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]:not(.launcher)) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { cursor: grab; touch-action: none; user-select: none; margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid transparent; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\nbutton:focus-visible { outline: 3px solid #ed8900; outline-offset: 1px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#custom label { display: block; padding: 6px 2px }\n#custom output { float: right; width: auto }\n#custom input { display: block; width: 100%; min-height: 36px; accent-color: var(--sea) }\n#caption.top { top: 0; bottom: auto }\n#caption.light { background: white; color: black }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - var(--height) / 2); height: var(--height); width: 100%; box-shadow: 0 0 0 150vmax rgb(6 23 42 / var(--shade)); border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n\n.playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }\nsummary { padding: 10px 0; cursor: pointer; font-weight: 600 }\nselect, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }\nselect { border: 1px solid #7893a5; color: var(--ink); background: white; border-radius: 6px }\n\n[data-id=open].launcher {\n  --size: 56px;\n  width: var(--size); height: var(--size); padding: 0; border-radius: 50%;\n  top: clamp(var(--edge), (100% - var(--size)) * var(--position), 100% - var(--size) - var(--edge));\n  border: 2px solid white; box-shadow: 0 3px 12px #102d4859;\n  touch-action: none; user-select: none;\n}\n[data-id=open].launcher.dock-left { left: var(--edge); right: auto }\n.launcher svg { width: 34px; height: 34px; pointer-events: none }\n.launcher:hover { background: #004e4b }\n.launcher:active { cursor: grabbing }\n\nbutton span, .playback button, .step span { min-width: 0; overflow-wrap: anywhere }\nbutton svg { flex-shrink: 0 }\n#locale { margin-top: 4px }\n";
+  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]:not(.launcher)) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { cursor: grab; touch-action: none; user-select: none; margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid #536b7d; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent; border-color: currentColor }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\n:focus-visible { outline: 3px solid #102d48; outline-offset: 2px; box-shadow: 0 0 0 2px white; scroll-margin: 6px }\nbutton:disabled { opacity: .5; cursor: default }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { font-size: 23px; line-height: 1; background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#custom label { display: block; padding: 6px 2px }\n#custom .value { float: right; width: auto }\n#custom input { display: block; width: 100%; min-height: 44px; accent-color: var(--sea) }\n#caption.top { top: 0; bottom: auto }\n#caption.light { background: white; color: black }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - var(--height) / 2); height: var(--height); width: 100%; box-shadow: 0 0 0 150vmax rgb(6 23 42 / var(--shade)); border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n\n.playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }\nsummary { padding: 10px 0; cursor: pointer; font-weight: 600 }\nselect, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }\nselect { border: 1px solid #536b7d; color: var(--ink); background: white; border-radius: 6px }\n\n[data-id=open].launcher {\n  --size: 56px;\n  width: var(--size); height: var(--size); padding: 0; border-radius: 50%;\n  top: clamp(var(--edge), (100% - var(--size)) * var(--position), 100% - var(--size) - var(--edge));\n  border: 2px solid white; box-shadow: 0 3px 12px #102d4859;\n  touch-action: none; user-select: none;\n}\n[data-id=open].launcher.dock-left { left: var(--edge); right: auto }\n.launcher svg { width: 34px; height: 34px; pointer-events: none }\n.launcher:hover { background: #004e4b }\n.launcher:active { cursor: grabbing }\n\nbutton span, .playback button, .step span { min-width: 0; overflow-wrap: anywhere }\nbutton svg { flex-shrink: 0 }\n#locale { margin-top: 4px }\n\n#position fieldset { min-width: 0; margin: 4px 0; border: 1px solid #536b7d; padding: 8px }\n#position fieldset div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }\n#position button { margin: 0; overflow-wrap: anywhere }\n#custom input { margin-inline: 0 }\n#custom .value { font-weight: bold }\nheader :focus-visible, [data-id=open]:focus-visible { outline-color: white; box-shadow: 0 0 0 6px var(--ink) }\n#caption:focus-visible { outline: 3px solid currentColor; outline-offset: -4px }\n:host([data-avoid=top]) :is([data-id=open],#caption) { top: var(--edge) !important; bottom: auto }\n:host([data-avoid=bottom]) :is([data-id=open],#caption) { top: auto !important; bottom: var(--edge) }\n\n/* Let all controls scroll together when a fixed header would consume the viewport. */\n@media (max-height: 420px) {\n  aside { display: block; overflow: auto; overscroll-behavior: contain }\n  section { overflow: visible }\n}\n@media (forced-colors: active) {\n  button, select, aside, [data-id=open], #position fieldset { border-color: ButtonText }\n  [aria-pressed=true] { border: 3px double Highlight }\n  :focus-visible, header :focus-visible, [data-id=open]:focus-visible, #caption:focus-visible { outline-color: Highlight }\n  button:disabled { opacity: 1; color: GrayText }\n}\n@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }\n}\n";
 
   const icons = {
     read: 'M5 4l14 8-14 8z',
@@ -3440,6 +3480,12 @@ SOFTWARE.
     <output id="${id}" data-label="${id}"></output>
     <button type="button" data-id="${id}+" data-label="${increase}">+</button></div>`
   }
+  function movement(target) {
+    const buttons = ['Left','Right','Up','Down'].map(direction =>
+      `<button type="button" data-move="${direction}" data-t="go${direction}"></button>`);
+    return `<fieldset id="${target}"><legend data-t="${target}"></legend><div>${buttons.join('')}</div></fieldset>`
+  }
+
   function panel(root, nonce) {
     const style = document.createElement('style');
     if (nonce) style.nonce = nonce;
@@ -3451,13 +3497,13 @@ SOFTWARE.
       <header><strong data-title="dragPanel" data-t="panel"></strong>${button('collapse')}${button('close')}</header>
       <section>
         <div class="grid">${button('read')}${button('stop')}</div>
-        <div role="status"></div>
+        <div role="status" aria-atomic="true"></div>
         <div class="playback">
           <button type="button" data-id="previous" data-t="previous"></button>
           <button type="button" data-id="pause" data-t="pause"></button>
           <button type="button" data-id="next" data-t="next"></button>
         </div>
-        <details><summary data-t="speechSettings"></summary>
+        <details id="speech"><summary data-t="speechSettings"></summary>
           <select id="voice" data-label="voice"></select>
           <button type="button" data-id="follow" aria-pressed="false" data-t="follow"></button>
         </details>
@@ -3469,6 +3515,9 @@ SOFTWARE.
           .map(id => button(id,true)).join('')}
         </div>
         <details id="custom"></details>
+        <details id="position"><summary data-t="position"></summary>
+          ${movement('movePanel')}${movement('moveButton')}
+        </details>
         <label><span data-t="language"></span>
           <select id="locale"><option value="auto" data-t="automatic"></option></select>
         </label>
@@ -3535,7 +3584,7 @@ SOFTWARE.
       this.display = preferences(this);
       if (this.disabled.has('read')) {
         this.disabled.add('hover');
-        for (const el of root.querySelectorAll('.grid,.playback,details:not(#custom),#rate,[role=status]')) {
+        for (const el of root.querySelectorAll('.grid,.playback,#speech,#rate,[role=status]')) {
           (el.closest('.step') || el).hidden = true;
         }
       }
@@ -3555,6 +3604,7 @@ SOFTWARE.
         if (this.state.bigtext && this.continuous) {
           this.caption.textContent = text;
           this.caption.scrollTop = 0;
+          this.revealFocus(document.activeElement);
         }
       }, this.events.signal, () => this.state, this.locale);
       const voices = root.querySelector('#voice');
@@ -3586,7 +3636,7 @@ SOFTWARE.
       });
       this.on(root, 'click', event => {
         const button = event.target.closest('button');
-        if (button) this.action(button.dataset.id);
+        if (button?.dataset.id) this.action(button.dataset.id);
       });
       this.on(root, 'mousedown', e => {
         if (e.target.closest('[data-id=read]')) e.preventDefault();
@@ -3595,7 +3645,6 @@ SOFTWARE.
         const opener = event.target.closest?.(trigger);
         if (!opener) return
         event.preventDefault();
-        this.opener = opener;
         if (this.redirect) {
           const href = opener.getAttribute('assist-href');
           if (href) {
@@ -3607,7 +3656,7 @@ SOFTWARE.
           }
           return
         }
-        this.show();
+        this.show(opener);
       });
       this.on(document, 'keydown', e => {
         if (e.defaultPrevented || e.isComposing) return
@@ -3661,7 +3710,10 @@ SOFTWARE.
       this.on(document, 'pointerout', e => {
         if (!e.relatedTarget) this.inspect(null);
       });
-      this.on(document, 'focusin', e => this.inspect(e.target));
+      this.on(document, 'focusin', e => {
+        this.inspect(e.target);
+        this.revealFocus(e.target);
+      });
       this.on(document, 'pointermove', e => {
         if (!this.state.show || !(this.state.pointer || this.state.mask)) return
         this.x = e.clientX;
@@ -3708,6 +3760,26 @@ SOFTWARE.
       if (this.caption) this.caption.textContent = '';
     }
 
+    // Avoid covering a keyboard user's next control without moving focus back.
+    revealFocus(target) {
+      this.host.removeAttribute('data-avoid');
+      if (!target || target === this.host || !target.matches?.(':focus-visible')) return
+      const rect = target.getBoundingClientRect();
+      const covers = el => {
+        if (el.hidden || !el.offsetWidth) return false
+        const box = el.getBoundingClientRect();
+        return box.left <= rect.left && box.right >= rect.right &&
+          box.top <= rect.top && box.bottom >= rect.bottom
+      };
+      if (covers(this.root.querySelector('aside'))) {
+        this.collapsed = true;
+        this.render();
+      }
+      if (covers(this.launcher) || covers(this.caption)) {
+        this.host.setAttribute('data-avoid', rect.top < innerHeight / 2 ? 'bottom' : 'top');
+      }
+    }
+
     inspect(target) {
       const s = this.state;
       clearTimeout(this.delay);
@@ -3725,6 +3797,7 @@ SOFTWARE.
         if (s.bigtext) {
           this.caption.textContent = text;
           this.caption.scrollTop = 0;
+          this.revealFocus(document.activeElement);
         }
         if (s.hover && text) this.reader.read(text, target);
       }, 160);
@@ -3792,9 +3865,16 @@ SOFTWARE.
       this.caption.hidden = !s.show || !s.bigtext;
       root.querySelectorAll('[aria-pressed]').forEach(el => el.setAttribute('aria-pressed', s[el.dataset.id]));
       for (const key of ['rate', 'zoom', 'font']) {
-        root.getElementById(key).value = key === 'rate' ? s[key] + this.t('speedUnit') : Math.round(s[key] * 100) + this.t('percentUnit');
-        root.querySelector(`[data-id="${key}-"]`).disabled = s[key] <= (key === 'rate' ? .75 : 1);
-        root.querySelector(`[data-id="${key}+"]`).disabled = s[key] >= 2 || (key === 'zoom' && !CSS.supports('zoom', '1.1'));
+        const output = root.getElementById(key);
+        const value = key === 'rate' ? s[key] + this.t('speedUnit') : Math.round(s[key] * 100) + this.t('percentUnit');
+        if (output.value !== value) output.value = value;
+        const minus = root.querySelector(`[data-id="${key}-"]`);
+        const plus = root.querySelector(`[data-id="${key}+"]`);
+        const focused = root.activeElement;
+        minus.disabled = s[key] <= (key === 'rate' ? .75 : 1);
+        plus.disabled = s[key] >= 2 || (key === 'zoom' && !CSS.supports('zoom', '1.1'));
+        if (focused === minus && minus.disabled) plus.focus();
+        if (focused === plus && plus.disabled) minus.focus();
       }
       this.display(s);
       this.fonts.set(s.show ? s.font : 1);
@@ -3819,8 +3899,9 @@ SOFTWARE.
       }
     }
 
-    show() {
+    show(opener = document.activeElement) {
       if (this.events.signal.aborted) return
+      if (opener && opener !== this.host && opener !== document.body) this.opener = opener;
       this.state.show = true;
       this.collapsed = false;
       this.update();
@@ -3849,7 +3930,9 @@ SOFTWARE.
       if (this.events.signal.aborted) return
       this.state.show = false;
       this.reset();
-      this.opener?.focus({ preventScroll: true });
+      const target = this.opener?.isConnected ? this.opener : this.launcher;
+      target?.focus({ preventScroll: true });
+      this.opener = null;
     }
 
     showTag() {

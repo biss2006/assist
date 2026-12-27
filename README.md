@@ -65,6 +65,7 @@ Switching languages stops speech and selects matching local voices. It leaves ar
 
 | Topic | English | 简体中文 |
 | --- | --- | --- |
+| Accessibility tests and manual review | [Accessibility](docs/accessibility.md) | [无障碍声明](docs/accessibility.zh-CN.md) |
 | Setup, privacy and troubleshooting | [Integration guide](docs/integration.md) | [接入与排错](docs/integration.zh-CN.md) |
 | Astro, Hexo, WordPress, React and Vue | [Framework examples](docs/integration.md#frameworks) | [框架示例](docs/integration.zh-CN.md#框架接入) |
 | Configuration and API | [Options and API](docs/integration.md#configuration-and-api) | [配置与接口](docs/integration.zh-CN.md#配置与接口) |

@@ -28,6 +28,12 @@ function step(id, decrease, increase) {
     <output id="${id}" data-label="${id}"></output>
     <button type="button" data-id="${id}+" data-label="${increase}">+</button></div>`
 }
+function movement(target) {
+  const buttons = ['Left','Right','Up','Down'].map(direction =>
+    `<button type="button" data-move="${direction}" data-t="go${direction}"></button>`)
+  return `<fieldset id="${target}"><legend data-t="${target}"></legend><div>${buttons.join('')}</div></fieldset>`
+}
+
 export function panel(root, nonce) {
   const style = document.createElement('style')
   if (nonce) style.nonce = nonce
@@ -39,13 +45,13 @@ export function panel(root, nonce) {
       <header><strong data-title="dragPanel" data-t="panel"></strong>${button('collapse')}${button('close')}</header>
       <section>
         <div class="grid">${button('read')}${button('stop')}</div>
-        <div role="status"></div>
+        <div role="status" aria-atomic="true"></div>
         <div class="playback">
           <button type="button" data-id="previous" data-t="previous"></button>
           <button type="button" data-id="pause" data-t="pause"></button>
           <button type="button" data-id="next" data-t="next"></button>
         </div>
-        <details><summary data-t="speechSettings"></summary>
+        <details id="speech"><summary data-t="speechSettings"></summary>
           <select id="voice" data-label="voice"></select>
           <button type="button" data-id="follow" aria-pressed="false" data-t="follow"></button>
         </details>
@@ -57,6 +63,9 @@ export function panel(root, nonce) {
           .map(id => button(id,true)).join('')}
         </div>
         <details id="custom"></details>
+        <details id="position"><summary data-t="position"></summary>
+          ${movement('movePanel')}${movement('moveButton')}
+        </details>
         <label><span data-t="language"></span>
           <select id="locale"><option value="auto" data-t="automatic"></option></select>
         </label>

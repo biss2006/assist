@@ -46,6 +46,18 @@ jobs:
       - name: Run tests
         run: ${{ matrix.command }}
 
+      - name: Accessibility audit
+        if: matrix.browser == 'chromium'
+        run: node tests/accessibility.mjs
+
+      - name: Upload accessibility report
+        if: always() && matrix.browser == 'chromium' && hashFiles('accessibility-report.json') != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: accessibility-report
+          path: accessibility-report.json
+          retention-days: 14
+
       - name: Test Astro, Hexo, React and Vue integrations
         if: matrix.browser == 'chromium'
         working-directory: tests/frameworks
