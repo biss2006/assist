@@ -5,6 +5,48 @@
   (global = typeof globalThis !== 'undefined' ? globalThis : global || self, global.AssistEntry = factory());
 })(this, (function () { 'use strict';
 
+  // Observe only the containers that own our nodes. Content updates inside a
+  // framework root should not trigger a full document scan.
+  function navigation(app, prepare) {
+    let head, body;
+    const observer = new MutationObserver(restore);
+    function watch() {
+      observer.disconnect();
+      head = document.head;
+      body = document.body;
+      for (const node of [document.documentElement, head, body]) {
+        if (node) observer.observe(node, {childList:true});
+      }
+    }
+
+    function restore() {
+      if (head !== document.head || body !== document.body) watch();
+      if (!body || !head || app.events.signal.aborted) return
+      const missing = !app.host.isConnected;
+      const needsFonts = app.fonts.scale !== 1 && !app.fonts.sheet.isConnected;
+      if (!missing && app.style.isConnected && !needsFonts) return
+      if (missing) {
+        app.routeChanged();
+        body.append(app.host);
+        prepare();
+      }
+      if (!app.style.isConnected) head.append(app.style);
+      if ((missing || needsFonts) && app.fonts.scale !== 1) app.fonts.refresh();
+    }
+
+    watch();
+    app.events.signal.addEventListener('abort', () => observer.disconnect(), {once:true});
+    for (const type of ['astro:before-swap', 'pjax:send']) {
+      app.on(document, type, () => app.routeChanged());
+    }
+    for (const type of ['astro:page-load', 'pjax:end', 'pjax:complete']) {
+      app.on(document, type, () => {
+        restore();
+        prepare();
+      });
+    }
+  }
+
   // Keep docking separate from reading preferences so exiting doesn't move the button.
   function launcher(app) {
     const button = app.root.querySelector('[data-id=open]');
@@ -247,7 +289,27 @@
     return true
   }
 
-  function* fragments(node, range, hover) {
+  const secondary = 'nav,aside,[role="navigation"],[role="complementary"],#comments,.comments-area,[data-assist-skip]';
+  const bodySelectors = [
+    '[data-assist-content]',
+    '.post-content,.post-body,.entry-content,.vp-doc,.theme-doc-markdown,.markdown-body,[itemprop="articleBody"]',
+    'main,[role="main"],article'
+  ];
+
+  function readingRoot(selector) {
+    if (selector !== undefined) {
+      try { return document.querySelector(selector) }
+      catch { return null }
+    }
+    for (const group of bodySelectors) {
+      for (const el of document.querySelectorAll(group)) {
+        if (!el.closest(secondary) && allowed(el)) return el
+      }
+    }
+    return null
+  }
+
+  function* fragments(node, range, hover, auto = false) {
     if (range && !range.intersectsNode(node)) return
     if (node.nodeType === Node.TEXT_NODE) {
       const start = range?.startContainer === node ? range.startOffset : 0;
@@ -256,6 +318,7 @@
       return
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return
+    if (auto && node.matches(secondary)) return
     const style = visibleStyle(node);
     if (!style) return
     const name = accessibleName(node);
@@ -265,7 +328,7 @@
     }
     const block = !style.display.startsWith('inline') || node.tagName === 'BR';
     if (block) yield { text:' ' };
-    for (const child of node.childNodes) yield* fragments(child, range, false);
+    for (const child of node.childNodes) yield* fragments(child, range, false, auto);
     if (block) yield { text:' ' };
   }
 
@@ -281,14 +344,16 @@
   }
 
   // Keep DOM offsets for CSS Highlights. Pull the next sentence only on demand.
-  function* sentences(root, range) {
+  function* sentences(selector, range) {
+    let root;
+    const auto = !range && selector === undefined;
     if (range) {
       const node = range.commonAncestorContainer;
       root = node.nodeType === 1 ? node : node.parentElement;
-    }
+    } else root = readingRoot(selector);
     if (!allowed(root)) return
     let text = '', spans = [];
-    for (const part of fragments(root, range, false)) {
+    for (const part of fragments(root, range, false, auto)) {
       let offset = part.start;
       for (const match of part.text.matchAll(/[^。！？；!?]{1,100}[。！？；!?]?|[。！？；!?]/gu)) {
         const piece = match[0];
@@ -602,7 +667,7 @@
   const hint = '选中文字后朗读，或直接朗读正文';
 
   class Assist {
-    constructor({ namespace = 'wza-assist', content = 'main,article', nonce = document.currentScript?.nonce, disabled = [], shortcuts = true, floating = true } = {}) {
+    constructor({ namespace = 'wza-assist', content, nonce = document.currentScript?.nonce, disabled = [], shortcuts = true, floating = true } = {}) {
       if (!/^[a-zA-Z][\w-]*$/.test(namespace)) throw new Error('无效的工具条标识')
       this.config = { namespace, content, nonce, shortcuts, floating };
       this.disabled = new Set(disabled);
@@ -728,14 +793,15 @@
           e.target.click();
         }
       });
-      const added = [];
+      const added = new Set();
       const prepare = () => {
+        for (const entry of added) if (!entry[0].isConnected) added.delete(entry);
         document.querySelectorAll(trigger).forEach(el => {
           if (!el.matches('button,a[href]')) {
             for (const [name,value] of [['tabindex','0'],['role','button']]) {
               if (!el.hasAttribute(name)) {
                 el.setAttribute(name, value);
-                added.push([el,name,value]);
+                added.add([el,name,value]);
               }
             }
           }
@@ -746,6 +812,7 @@
       });
       prepare();
       if (document.readyState === 'loading') this.on(document, 'DOMContentLoaded', prepare);
+      navigation(this, prepare);
       let url = location.href;
       const checkRoute = () => {
         if (url === location.href) return
@@ -782,6 +849,7 @@
     }
 
     routeChanged() {
+      if (!this.opener?.isConnected) this.opener = null;
       this.stop();
       if (this.caption) this.caption.textContent = '';
     }
@@ -828,7 +896,7 @@
           const selection = window.getSelection();
           const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
           this.continuous = true;
-          this.reader.read(sentences(document.querySelector(this.config.content), range));
+          this.reader.read(sentences(this.config.content, range));
           return
         }
         case 'pause': return this.reader.pause()
@@ -946,8 +1014,16 @@
     }
   }
 
-  const instance = new Assist(window.AssistOptions);
+  // A PJAX theme may execute the same bundle again, even before DOMContentLoaded.
+  const key = Symbol.for('assist.auto');
+  let instance = window[key];
+  if (!instance) {
+    instance = new Assist(window.AssistOptions);
+    window[key] = instance;
+    instance.events.signal.addEventListener('abort', () => { delete window[key]; }, { once:true });
+  }
+  var instance_default = instance;
 
-  return instance;
+  return instance_default;
 
 }));

@@ -1,3 +1,4 @@
+import { navigation } from './navigation.js'
 import { launcher } from './launcher.js'
 import { defaults, load, save } from './settings.js'
 import { Reader, readableText, sentences } from './reader.js'
@@ -9,7 +10,7 @@ const trigger = '#assist-open,[data-assist-open]'
 const hint = '选中文字后朗读，或直接朗读正文'
 
 export default class Assist {
-  constructor({ namespace = 'wza-assist', content = 'main,article', nonce = document.currentScript?.nonce, disabled = [], shortcuts = true, floating = true } = {}) {
+  constructor({ namespace = 'wza-assist', content, nonce = document.currentScript?.nonce, disabled = [], shortcuts = true, floating = true } = {}) {
     if (!/^[a-zA-Z][\w-]*$/.test(namespace)) throw new Error('无效的工具条标识')
     this.config = { namespace, content, nonce, shortcuts, floating }
     this.disabled = new Set(disabled)
@@ -135,14 +136,15 @@ export default class Assist {
         e.target.click()
       }
     })
-    const added = []
+    const added = new Set()
     const prepare = () => {
+      for (const entry of added) if (!entry[0].isConnected) added.delete(entry)
       document.querySelectorAll(trigger).forEach(el => {
         if (!el.matches('button,a[href]')) {
           for (const [name,value] of [['tabindex','0'],['role','button']]) {
             if (!el.hasAttribute(name)) {
               el.setAttribute(name, value)
-              added.push([el,name,value])
+              added.add([el,name,value])
             }
           }
         }
@@ -153,6 +155,7 @@ export default class Assist {
     })
     prepare()
     if (document.readyState === 'loading') this.on(document, 'DOMContentLoaded', prepare)
+    navigation(this, prepare)
     let url = location.href
     const checkRoute = () => {
       if (url === location.href) return
@@ -189,6 +192,7 @@ export default class Assist {
   }
 
   routeChanged() {
+    if (!this.opener?.isConnected) this.opener = null
     this.stop()
     if (this.caption) this.caption.textContent = ''
   }
@@ -235,7 +239,7 @@ export default class Assist {
         const selection = window.getSelection()
         const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null
         this.continuous = true
-        this.reader.read(sentences(document.querySelector(this.config.content), range))
+        this.reader.read(sentences(this.config.content, range))
         return
       }
       case 'pause': return this.reader.pause()

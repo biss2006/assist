@@ -1,0 +1,21 @@
+<html lang="zh-CN">
+  <head><meta charset="utf-8" /><title>动态组件</title></head>
+  <body>
+    <script is:inline src="/assist-entry.js"></script>
+    <div id="react"></div>
+    <div id="vue"></div>
+    <script>
+      import { createElement } from 'react'
+      import { createRoot } from 'react-dom/client'
+      import { createApp, h, ref } from 'vue'
+      const root = createRoot(document.getElementById('react')!)
+      const count = ref(0)
+      const render = () => root.render(createElement('p', {style:{fontSize:20}}, 'React ' + count.value))
+      render()
+      createApp({render: () => h('button', {
+        style: { fontSize:'20px' },
+        onClick: () => { count.value++; render() }
+      }, 'Vue ' + count.value)}).mount('#vue')
+    </script>
+  </body>
+</html>

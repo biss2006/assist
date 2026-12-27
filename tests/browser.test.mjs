@@ -474,3 +474,64 @@ test('custom-only sites retain the original collapsed button', async t => {
   await press(p,'close')
   assert.ok(await button.isHidden())
 })
+
+test('repeated entry scripts and document swaps keep one live toolbar', async t => {
+  const p = await demo(t)
+  await press(p, 'font+')
+  await p.evaluate(() => {
+    window.original = AssistEntry
+    window.changes = []
+    original.message.subscribe('openState', value => changes.push(value))
+    const body = document.createElement('body')
+    body.innerHTML = '<div data-assist-open>入口</div><p style="font-size:20px">新内容</p>'
+    document.head.replaceWith(document.createElement('head'))
+    document.body.replaceWith(body)
+  })
+  await p.addScriptTag({path:resolve('dist/assist-entry.js')})
+  await p.waitForFunction(() => getComputedStyle(document.querySelector('p')).fontSize === '22px')
+  assert.ok(await p.evaluate(() => original === AssistEntry && original.style.isConnected))
+  assert.equal(await p.locator('#wza-assist').count(), 1)
+  assert.equal(await p.locator('[data-assist-open]').getAttribute('role'), 'button')
+  await p.keyboard.press('Alt+Shift+a')
+  assert.deepEqual(await p.evaluate(() => changes), [false])
+  await p.evaluate(() => {
+    AssistEntry.destroy()
+    document.dispatchEvent(new Event('astro:page-load'))
+    document.body.append(document.createElement('div'))
+  })
+  assert.equal(await p.locator('#wza-assist').count(), 0)
+  await p.addScriptTag({path:resolve('dist/assist-entry.js')})
+  assert.ok(await p.evaluate(() => original !== AssistEntry && AssistEntry.host.isConnected))
+})
+
+test('PJAX stops stale speech and discovers new legacy triggers', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await press(p,'read')
+  await p.evaluate(() => {
+    document.dispatchEvent(new Event('pjax:send'))
+    document.querySelector('main').innerHTML = '<div data-assist-open>打开</div>'
+    document.dispatchEvent(new Event('pjax:end'))
+    lastMessage.onend()
+  })
+  assert.equal(await p.evaluate(() => said.length), 1)
+  assert.equal(await p.locator('main div').getAttribute('tabindex'), '0')
+})
+
+test('CMS detection skips secondary and private content and respects selector overrides', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.locator('main').evaluate(el => {
+    el.innerHTML = `<aside><div class="entry-content">推荐</div></aside>
+      <div class="post-content" hidden>隐藏</div><div class="post-body" data-assist-private>私密</div>
+      <div class="vp-doc">正文。<nav>目录</nav><div class="comments-area">评论</div></div>
+      <div id="custom">指定。</div>`
+  })
+  await press(p,'read')
+  await p.evaluate(() => lastMessage.onend())
+  for (const selector of ['#custom', '#missing', '[']) {
+    await p.evaluate(value => AssistEntry.config.content = value, selector)
+    await press(p,'read')
+  }
+  assert.deepEqual(await p.evaluate(() => said), ['正文。','指定。'])
+})
