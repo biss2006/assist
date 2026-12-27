@@ -8,10 +8,15 @@ const trigger = '#assist-open,[data-assist-open]'
 const hint = '选中文字后朗读，或直接朗读正文'
 
 export default class Assist {
-  constructor({ namespace = 'wza-assist', content = 'main,article' } = {}) {
+  constructor({ namespace = 'wza-assist', content = 'main,article', nonce = document.currentScript?.nonce, disabled = [], shortcuts = true } = {}) {
     if (!/^[a-zA-Z][\w-]*$/.test(namespace)) throw new Error('无效的工具条标识')
-    this.config = { namespace, content }
+    this.config = { namespace, content, nonce, shortcuts }
+    this.disabled = new Set(disabled)
     this.state = load(namespace)
+    for (const id of this.disabled) {
+      if (Object.hasOwn(defaults,id)) this.state[id] = defaults[id]
+      if (id === 'read') this.state.hover = false
+    }
     this.events = new AbortController()
     const listeners = new Map()
     this.message = {
@@ -36,18 +41,33 @@ export default class Assist {
     const { namespace } = this.config
     if (document.getElementById(namespace)) throw new Error('工具条标识已被使用')
     this.style = document.createElement('style')
+    if (this.config.nonce) this.style.nonce = this.config.nonce
     document.head.append(this.style)
     this.host = document.createElement('div')
-    this.fonts = new FontScale(namespace)
+    this.fonts = new FontScale(namespace, this.config.nonce)
     this.host.id = namespace
     this.host.dataset.assistPrivate = ''
     document.body.append(this.host)
     const root = this.host.attachShadow({ mode: 'open' })
-    panel(root)
+    panel(root, this.config.nonce)
     this.root = root
     this.status = root.querySelector('[role=status]')
     this.caption = root.getElementById('caption')
     this.display = preferences(this)
+    if (this.disabled.has('read')) {
+      this.disabled.add('hover')
+      for (const el of root.querySelectorAll('.grid,.playback,details:not(#custom),#rate,[role=status]')) {
+        (el.closest('.step') || el).hidden = true
+      }
+    }
+    for (const el of root.querySelectorAll('.tools button')) el.hidden = this.disabled.has(el.dataset.id)
+    for (const id of ['zoom','font']) if (this.disabled.has(id)) root.getElementById(id).closest('.step').hidden = true
+    const groups = {palette:'contrast',line:'spacing',letter:'spacing',band:'mask',shade:'mask',
+      captionSize:'bigtext',captionLight:'bigtext',captionTop:'bigtext'}
+    for (const el of root.querySelectorAll('#custom [name]')) {
+      el.closest('label').hidden = this.disabled.has(groups[el.name])
+    }
+    root.querySelector('#custom').hidden = !root.querySelector('#custom label:not([hidden])')
     this.reader = new Reader(msg => {
       this.status.textContent = msg
       if (!this.reader.queue) this.continuous = false
@@ -99,6 +119,7 @@ export default class Assist {
     })
     this.on(document, 'keydown', e => {
       if (e.defaultPrevented || e.isComposing) return
+      if (!this.config.shortcuts && (e.key === 'Escape' || e.altKey)) return
       if (e.key === 'Escape' && (e.target.closest?.('input,textarea,select,[contenteditable],[aria-expanded=true]') ||
           [...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],.el-overlay')].some(el => el.getClientRects().length))) return
       if (e.key === 'Escape' && this.state.show) this.close()
@@ -128,6 +149,20 @@ export default class Assist {
     })
     prepare()
     if (document.readyState === 'loading') this.on(document, 'DOMContentLoaded', prepare)
+    let url = location.href
+    const checkRoute = () => {
+      if (url === location.href) return
+      url = location.href
+      this.routeChanged()
+    }
+    this.on(window, 'popstate', checkRoute)
+    this.on(window, 'hashchange', checkRoute)
+    this.on(window, 'pagehide', () => this.routeChanged())
+    if (window.navigation) this.on(window.navigation, 'currententrychange', checkRoute)
+    else {
+      const poll = setInterval(checkRoute, 300)
+      this.events.signal.addEventListener('abort', () => clearInterval(poll))
+    }
     this.on(document, 'pointerover', e => this.inspect(e.target))
     this.on(document, 'pointerout', e => {
       if (!e.relatedTarget) this.inspect(null)
@@ -147,6 +182,11 @@ export default class Assist {
     this.status.textContent = hint
     this.render()
     queueMicrotask(() => { if (!this.events.signal.aborted) this.notify() })
+  }
+
+  routeChanged() {
+    this.stop()
+    if (this.caption) this.caption.textContent = ''
   }
 
   inspect(target) {
@@ -172,6 +212,7 @@ export default class Assist {
   }
 
   action(id) {
+    if (this.disabled.has(id.replace(/[+-]$/, '')) && !['close','reset','open','collapse','stop'].includes(id)) return
     const s = this.state
     switch (id) {
       case 'open': return this.show()
@@ -236,7 +277,8 @@ export default class Assist {
     }
     this.display(s)
     this.fonts.set(s.show ? s.font : 1)
-    this.style.textContent = effects(this.config.namespace, s)
+    const css = effects(this.config.namespace, s)
+    if (this.style.textContent !== css) this.style.textContent = css
   }
 
   notify() {

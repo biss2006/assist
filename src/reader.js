@@ -61,7 +61,7 @@ export function* sentences(root, range) {
           span.setStart(part.node, offset)
           span.setEnd(part.node, offset + piece.length)
         } else span.selectNodeContents(part.node)
-        spans.push(span)
+        spans.push({ range:span, node:part.node, original:part.node.nodeType === 3 ? piece : null })
       }
       offset += piece.length
       text += piece
@@ -166,13 +166,14 @@ export class Reader {
     if (!voice) return this.finish('未找到本地中文语音，请安装系统中文语音包')
     const { text, spans } = this.history[this.index]
     if (spans.length) {
-      const elements = spans.map(r => r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement)
-      if (elements.some(el => !allowed(el)) || spans.some(r => r.collapsed && r.startContainer.nodeType !== 1)) {
+      const elements = spans.map(({node}) => node.nodeType === 1 ? node : node.parentElement)
+      if (elements.some(el => !allowed(el)) || spans.some(({range,node,original}) =>
+          original !== null && (range.startContainer !== node || range.toString() !== original))) {
         return this.finish('正文已变化，请重新朗读')
       }
-      if (CSS.highlights && window.Highlight) CSS.highlights.set('assist-reading', new Highlight(...spans))
+      if (CSS.highlights && window.Highlight) CSS.highlights.set('assist-reading', new Highlight(...spans.map(s => s.range)))
       if (options.follow) {
-        const rect = spans[0].getBoundingClientRect()
+        const rect = spans[0].range.getBoundingClientRect()
         if (rect.top < 0 || rect.bottom > innerHeight * .7) {
           elements[0].scrollIntoView({block:'center',behavior:'instant'})
         }

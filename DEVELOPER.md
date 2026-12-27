@@ -46,3 +46,21 @@ namespace 必须以英文字母开头，仅包含字母、数字、下划线、�
 2. 不再改写 long-text 节点，正文朗读自动分句。原先依赖生成 label 的代码需调整。原有工具条内部 DOM 已改为 Shadow DOM，请使用公开方法。
 3. 首次加载尝试迁移同名旧 Cookie。跨子域共享和旧的忽略页列表不再使用，跳转页请每次调用 showTag()。旧 domain 和 url 配置无效。
 4. 插件使用当前文档的语音合成队列。站点若也使用 speechSynthesis，请协调停止操作，避免 cancel() 打断其他朗读。
+
+## 业务网站
+
+加载脚本前可设置以下选项。使用构造函数时也可传入同样的对象。
+
+```js
+window.AssistOptions = {
+  content: '#article',
+  shortcuts: false,
+  disabled: ['mask', 'pointer']
+}
+```
+
+- shortcuts 默认开启，设为 false 禁用全局 Esc 和 Alt + Shift + A。
+- disabled 可列出 read（含指读）、hover、bigtext、zoom、font、contrast、mask、pointer、spacing、cursor、motion、links、left。仅用于界面功能配置。
+- 使用 CSP 时可传入服务端当次响应生成的 nonce。默认读取当前脚本的 nonce，需与 style-src 匹配。光标需允许 data: 图片。未适配强制 Trusted Types。
+- 页面缩放按 body 的直接子元素设置。固定浮层可在对应直接子元素加 data-assist-no-zoom。dialog、模态对话框和 .el-overlay 默认跳过，嵌套在缩放容器内的元素仍会受父级影响。
+- URL 变化会停止朗读并清空字幕。URL 不变的视图切换可在路由钩子调用实例的 routeChanged()。卸载时仍需调用 destroy()。

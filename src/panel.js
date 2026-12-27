@@ -28,8 +28,11 @@ function step(id, label) {
     <output id="${id}" aria-label="${label}"></output>
     <button type="button" data-id="${id}+" aria-label="提高${label}">+</button></div>`
 }
-export function panel(root) {
-  root.innerHTML = `<style>${css}</style>
+export function panel(root, nonce) {
+  const style = document.createElement('style')
+  if (nonce) style.nonce = nonce
+  style.textContent = css
+  root.innerHTML = `
     <div id="mask" hidden></div><div id="lines" hidden></div>
     <div id="caption" tabindex="0" role="region" aria-label="大字幕" hidden></div>
     <aside aria-label="无障碍阅读" hidden>
@@ -57,4 +60,5 @@ export function panel(root) {
       <footer>${button('reset','恢复默认')}</footer>
     </aside>
     ${button('open','阅读设置')}`
+  root.prepend(style)
 }

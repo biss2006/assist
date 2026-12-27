@@ -283,3 +283,47 @@ test('display adjustments, drag, persisted settings and viewport bounds', async 
   await press(p,'reset')
   assert.equal(await p.evaluate(() => AssistEntry.state.x),-1)
 })
+
+test('SPA navigation clears speech, highlights and subtitles', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await press(p,'bigtext')
+  await press(p,'read')
+  await p.evaluate(() => history.pushState({}, '', '/next'))
+  await p.waitForFunction(() => !AssistEntry.reader.queue)
+  assert.equal(await p.locator('#caption').textContent(),'')
+  assert.equal(await p.evaluate(() => CSS.highlights.has('assist-reading')),false)
+})
+
+test('nonce styling, feature restrictions, shortcut opt-out and fixed overlays', async t => {
+  const p = await demo(t)
+  await p.evaluate(() => {
+    AssistEntry.destroy()
+    window.AssistOptions = {disabled:['read','contrast','mask'], shortcuts:false, nonce:'dGVzdA=='}
+    const meta = document.createElement('meta')
+    meta.httpEquiv = 'Content-Security-Policy'
+    meta.content = "style-src 'nonce-dGVzdA=='"
+    document.head.append(meta)
+    document.body.insertAdjacentHTML('beforeend','<div data-assist-no-zoom id="overlay">fixed</div>')
+  })
+  await p.addScriptTag({path:resolve('dist/assist-entry.js')})
+  await p.evaluate(() => AssistEntry.show())
+  assert.equal(await p.locator('aside').evaluate(el => getComputedStyle(el).position),'absolute')
+  for (const id of ['hover','read','contrast','mask']) assert.ok(await p.locator('[data-id="'+id+'"]').isHidden())
+  await p.keyboard.press('Escape')
+  await press(p,'zoom+')
+  assert.equal(await p.locator('main').evaluate(n => getComputedStyle(n).zoom),'1.1')
+  assert.equal(await p.locator('#overlay').evaluate(n => getComputedStyle(n).zoom),'1')
+  await press(p,'font+')
+  assert.ok(await p.evaluate(() => AssistEntry.fonts.sheet.sheet !== null))
+})
+
+test('paused speech does not repeat removed text', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await press(p,'read')
+  await press(p,'pause')
+  await p.locator('main').evaluate(el => el.replaceChildren())
+  await press(p,'pause')
+  assert.equal(await p.evaluate(() => said.length),1)
+})

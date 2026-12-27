@@ -201,7 +201,7 @@
             span.setStart(part.node, offset);
             span.setEnd(part.node, offset + piece.length);
           } else span.selectNodeContents(part.node);
-          spans.push(span);
+          spans.push({ range:span, node:part.node, original:part.node.nodeType === 3 ? piece : null });
         }
         offset += piece.length;
         text += piece;
@@ -306,13 +306,14 @@
       if (!voice) return this.finish('未找到本地中文语音，请安装系统中文语音包')
       const { text, spans } = this.history[this.index];
       if (spans.length) {
-        const elements = spans.map(r => r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement);
-        if (elements.some(el => !allowed(el)) || spans.some(r => r.collapsed && r.startContainer.nodeType !== 1)) {
+        const elements = spans.map(({node}) => node.nodeType === 1 ? node : node.parentElement);
+        if (elements.some(el => !allowed(el)) || spans.some(({range,node,original}) =>
+            original !== null && (range.startContainer !== node || range.toString() !== original))) {
           return this.finish('正文已变化，请重新朗读')
         }
-        if (CSS.highlights && window.Highlight) CSS.highlights.set('assist-reading', new Highlight(...spans));
+        if (CSS.highlights && window.Highlight) CSS.highlights.set('assist-reading', new Highlight(...spans.map(s => s.range)));
         if (options.follow) {
-          const rect = spans[0].getBoundingClientRect();
+          const rect = spans[0].range.getBoundingClientRect();
           if (rect.top < 0 || rect.bottom > innerHeight * .7) {
             elements[0].scrollIntoView({block:'center',behavior:'instant'});
           }
@@ -351,7 +352,7 @@
     const page = `body > :not(#${id})`;
     const all = `:is(${page}, ${page} *)`;
     const rules = [`.${id}-hide,.qunar-assist-hide {display:none!important}`];
-    if (s.zoom !== 1) rules.push(`${page}{zoom:${s.zoom}!important}`);
+    if (s.zoom !== 1) rules.push(`${page}:not([data-assist-no-zoom],dialog,[role="dialog"],[aria-modal="true"],.el-overlay){zoom:${s.zoom}!important}`);
     if (s.cursor) rules.push(`${all}{cursor:url("data:image/svg+xml,${arrow}") 4 3,auto!important}`);
     const [,bg,fg] = palettes[s.palette];
     if (s.contrast) rules.push(`html,body,${all}{background-color:${bg}!important;color:${fg}!important;text-shadow:none!important;border-color:${fg}!important}
@@ -365,9 +366,10 @@
 
   // Measure every baseline before applying any scale so nested em sizes don't compound.
   class FontScale {
-    constructor(id) {
+    constructor(id, nonce) {
       this.attr = 'data-' + id.toLowerCase() + '-fontsize';
       this.sheet = document.createElement('style');
+      if (nonce) this.sheet.nonce = nonce;
       this.observer = new MutationObserver(() => {
         if (!this.frame) this.frame = requestAnimationFrame(() => this.refresh());
       });
@@ -439,8 +441,11 @@
     <output id="${id}" aria-label="${label}"></output>
     <button type="button" data-id="${id}+" aria-label="提高${label}">+</button></div>`
   }
-  function panel(root) {
-    root.innerHTML = `<style>${css}</style>
+  function panel(root, nonce) {
+    const style = document.createElement('style');
+    if (nonce) style.nonce = nonce;
+    style.textContent = css;
+    root.innerHTML = `
     <div id="mask" hidden></div><div id="lines" hidden></div>
     <div id="caption" tabindex="0" role="region" aria-label="大字幕" hidden></div>
     <aside aria-label="无障碍阅读" hidden>
@@ -468,16 +473,22 @@
       <footer>${button('reset','恢复默认')}</footer>
     </aside>
     ${button('open','阅读设置')}`;
+    root.prepend(style);
   }
 
   const trigger = '#assist-open,[data-assist-open]';
   const hint = '选中文字后朗读，或直接朗读正文';
 
   class Assist {
-    constructor({ namespace = 'wza-assist', content = 'main,article' } = {}) {
+    constructor({ namespace = 'wza-assist', content = 'main,article', nonce = document.currentScript?.nonce, disabled = [], shortcuts = true } = {}) {
       if (!/^[a-zA-Z][\w-]*$/.test(namespace)) throw new Error('无效的工具条标识')
-      this.config = { namespace, content };
+      this.config = { namespace, content, nonce, shortcuts };
+      this.disabled = new Set(disabled);
       this.state = load(namespace);
+      for (const id of this.disabled) {
+        if (Object.hasOwn(defaults,id)) this.state[id] = defaults[id];
+        if (id === 'read') this.state.hover = false;
+      }
       this.events = new AbortController();
       const listeners = new Map();
       this.message = {
@@ -502,18 +513,33 @@
       const { namespace } = this.config;
       if (document.getElementById(namespace)) throw new Error('工具条标识已被使用')
       this.style = document.createElement('style');
+      if (this.config.nonce) this.style.nonce = this.config.nonce;
       document.head.append(this.style);
       this.host = document.createElement('div');
-      this.fonts = new FontScale(namespace);
+      this.fonts = new FontScale(namespace, this.config.nonce);
       this.host.id = namespace;
       this.host.dataset.assistPrivate = '';
       document.body.append(this.host);
       const root = this.host.attachShadow({ mode: 'open' });
-      panel(root);
+      panel(root, this.config.nonce);
       this.root = root;
       this.status = root.querySelector('[role=status]');
       this.caption = root.getElementById('caption');
       this.display = preferences(this);
+      if (this.disabled.has('read')) {
+        this.disabled.add('hover');
+        for (const el of root.querySelectorAll('.grid,.playback,details:not(#custom),#rate,[role=status]')) {
+          (el.closest('.step') || el).hidden = true;
+        }
+      }
+      for (const el of root.querySelectorAll('.tools button')) el.hidden = this.disabled.has(el.dataset.id);
+      for (const id of ['zoom','font']) if (this.disabled.has(id)) root.getElementById(id).closest('.step').hidden = true;
+      const groups = {palette:'contrast',line:'spacing',letter:'spacing',band:'mask',shade:'mask',
+        captionSize:'bigtext',captionLight:'bigtext',captionTop:'bigtext'};
+      for (const el of root.querySelectorAll('#custom [name]')) {
+        el.closest('label').hidden = this.disabled.has(groups[el.name]);
+      }
+      root.querySelector('#custom').hidden = !root.querySelector('#custom label:not([hidden])');
       this.reader = new Reader(msg => {
         this.status.textContent = msg;
         if (!this.reader.queue) this.continuous = false;
@@ -565,6 +591,7 @@
       });
       this.on(document, 'keydown', e => {
         if (e.defaultPrevented || e.isComposing) return
+        if (!this.config.shortcuts && (e.key === 'Escape' || e.altKey)) return
         if (e.key === 'Escape' && (e.target.closest?.('input,textarea,select,[contenteditable],[aria-expanded=true]') ||
             [...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true],.el-overlay')].some(el => el.getClientRects().length))) return
         if (e.key === 'Escape' && this.state.show) this.close();
@@ -594,6 +621,20 @@
       });
       prepare();
       if (document.readyState === 'loading') this.on(document, 'DOMContentLoaded', prepare);
+      let url = location.href;
+      const checkRoute = () => {
+        if (url === location.href) return
+        url = location.href;
+        this.routeChanged();
+      };
+      this.on(window, 'popstate', checkRoute);
+      this.on(window, 'hashchange', checkRoute);
+      this.on(window, 'pagehide', () => this.routeChanged());
+      if (window.navigation) this.on(window.navigation, 'currententrychange', checkRoute);
+      else {
+        const poll = setInterval(checkRoute, 300);
+        this.events.signal.addEventListener('abort', () => clearInterval(poll));
+      }
       this.on(document, 'pointerover', e => this.inspect(e.target));
       this.on(document, 'pointerout', e => {
         if (!e.relatedTarget) this.inspect(null);
@@ -613,6 +654,11 @@
       this.status.textContent = hint;
       this.render();
       queueMicrotask(() => { if (!this.events.signal.aborted) this.notify(); });
+    }
+
+    routeChanged() {
+      this.stop();
+      if (this.caption) this.caption.textContent = '';
     }
 
     inspect(target) {
@@ -638,6 +684,7 @@
     }
 
     action(id) {
+      if (this.disabled.has(id.replace(/[+-]$/, '')) && !['close','reset','open','collapse','stop'].includes(id)) return
       const s = this.state;
       switch (id) {
         case 'open': return this.show()
@@ -702,7 +749,8 @@
       }
       this.display(s);
       this.fonts.set(s.show ? s.font : 1);
-      this.style.textContent = effects(this.config.namespace, s);
+      const css = effects(this.config.namespace, s);
+      if (this.style.textContent !== css) this.style.textContent = css;
     }
 
     notify() {

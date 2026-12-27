@@ -8,7 +8,7 @@ export function effects(id, s) {
   const page = `body > :not(#${id})`
   const all = `:is(${page}, ${page} *)`
   const rules = [`.${id}-hide,.qunar-assist-hide {display:none!important}`]
-  if (s.zoom !== 1) rules.push(`${page}{zoom:${s.zoom}!important}`)
+  if (s.zoom !== 1) rules.push(`${page}:not([data-assist-no-zoom],dialog,[role="dialog"],[aria-modal="true"],.el-overlay){zoom:${s.zoom}!important}`)
   if (s.cursor) rules.push(`${all}{cursor:url("data:image/svg+xml,${arrow}") 4 3,auto!important}`)
   const [,bg,fg] = palettes[s.palette]
   if (s.contrast) rules.push(`html,body,${all}{background-color:${bg}!important;color:${fg}!important;text-shadow:none!important;border-color:${fg}!important}
@@ -22,9 +22,10 @@ export function effects(id, s) {
 
 // Measure every baseline before applying any scale so nested em sizes don't compound.
 export class FontScale {
-  constructor(id) {
+  constructor(id, nonce) {
     this.attr = 'data-' + id.toLowerCase() + '-fontsize'
     this.sheet = document.createElement('style')
+    if (nonce) this.sheet.nonce = nonce
     this.observer = new MutationObserver(() => {
       if (!this.frame) this.frame = requestAnimationFrame(() => this.refresh())
     })
