@@ -29,29 +29,31 @@ strong { cursor: grab; touch-action: none; user-select: none; margin-right: auto
 section { overflow: auto; overscroll-behavior: contain; padding: 14px }
 button {
   font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;
-  border-radius: 9px; border: 1px solid transparent; background: var(--mist);
+  border-radius: 9px; border: 1px solid #536b7d; background: var(--mist);
   color: inherit; padding: 6px; min-height: 44px; min-width: 44px;
 }
 svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
-header button, footer button { background: transparent }
+header button, footer button { background: transparent; border-color: currentColor }
 .grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }
 .tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }
 [data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }
 [data-id=open] { padding: 10px 15px }
 [aria-pressed=true]::after { content: '✓'; font-weight: bold }
 button:hover { box-shadow: inset 0 0 0 2px currentColor }
-button:focus-visible { outline: 3px solid #ed8900; outline-offset: 1px }
+:focus-visible { outline: 3px solid #102d48; outline-offset: 2px; box-shadow: 0 0 0 2px white; scroll-margin: 6px }
 button:disabled { opacity: .5; cursor: default }
+button[aria-disabled=true] { cursor: default; border-style: dashed; color: #465b69 }
+button[aria-disabled=true]:hover { box-shadow: none }
 [role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }
 .step { min-height: 52px; border-top: 1px solid #d3e0e6 }
 .step span { flex: 1 }
-.step button { font-size: 23px; line-height: 1; background: transparent }
+.step button { background: transparent }
 output { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }
 footer { border-top: 1px solid #d3e0e6; justify-content: center }
 footer button { width: 100% }
 #custom label { display: block; padding: 6px 2px }
-#custom output { float: right; width: auto }
-#custom input { display: block; width: 100%; min-height: 36px; accent-color: var(--sea) }
+#custom .value { float: right; width: auto }
+#custom input { display: block; width: 100%; min-height: 44px; accent-color: var(--sea) }
 #caption.top { top: 0; bottom: auto }
 #caption.light { background: white; color: black }
 #caption:empty { display: none }
@@ -76,7 +78,7 @@ footer button { width: 100% }
 .playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }
 summary { padding: 10px 0; cursor: pointer; font-weight: 600 }
 select, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }
-select { border: 1px solid #7893a5; color: var(--ink); background: white; border-radius: 6px }
+select { border: 1px solid #536b7d; color: var(--ink); background: white; border-radius: 6px }
 
 [data-id=open].launcher {
   --size: 56px;
@@ -93,3 +95,28 @@ select { border: 1px solid #7893a5; color: var(--ink); background: white; border
 button span, .playback button, .step span { min-width: 0; overflow-wrap: anywhere }
 button svg { flex-shrink: 0 }
 #locale { margin-top: 4px }
+
+#position fieldset { min-width: 0; margin: 4px 0; border: 1px solid #536b7d; padding: 8px }
+#position fieldset div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }
+#position button { margin: 0; overflow-wrap: anywhere }
+#custom input { margin-inline: 0 }
+#custom .value { font-weight: bold }
+header :focus-visible, [data-id=open]:focus-visible { outline-color: white; box-shadow: 0 0 0 6px var(--ink) }
+#caption:focus-visible { outline: 3px solid currentColor; outline-offset: -4px }
+:host([data-avoid=top]) :is([data-id=open],#caption) { top: var(--edge) !important; bottom: auto }
+:host([data-avoid=bottom]) :is([data-id=open],#caption) { top: auto !important; bottom: var(--edge) }
+
+/* Let all controls scroll together when a fixed header would consume the viewport. */
+@media (max-height: 420px) {
+  aside { display: block; overflow: auto; overscroll-behavior: contain }
+  section { overflow: visible }
+}
+@media (forced-colors: active) {
+  button, select, aside, [data-id=open], #position fieldset { border-color: ButtonText }
+  [aria-pressed=true] { border: 3px double Highlight }
+  :focus-visible, header :focus-visible, [data-id=open]:focus-visible, #caption:focus-visible { outline-color: Highlight }
+  button:disabled, button[aria-disabled=true] { opacity: 1; color: GrayText }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }
+}

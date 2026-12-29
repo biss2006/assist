@@ -46,6 +46,9 @@ jobs:
               const job = jobs.find(j => j.name === 'Test (' + browser + ')')
               return job ? '[' + job.conclusion + '](' + job.html_url + ')' : '—'
             })
+            const audit = jobs.find(job => job.name === 'Test (chromium)')?.steps
+              ?.find(step => step.name === 'Accessibility audit')
+            summary.push(audit ? '[' + audit.conclusion + '](' + run.html_url + '#summary)' : '—')
             const labels = { push: '分支推送', pull_request: 'PR 合并检查' }
             for (const pr of targets) {
               const args = { ...repo, issue_number: pr.number }
@@ -63,8 +66,8 @@ jobs:
               if (lastRun > run.id) continue
               rows[index] = '| ' + labels[run.event] + ' | [' + run.conclusion + '](' +
                 run.html_url + ') | ' + summary.join(' | ') + ' |'
-              const body = [header, '', '| 检查 | 结果 | Chromium | Firefox | WebKit |',
-                '| --- | --- | --- | --- | --- |', ...rows.filter(Boolean)].join('\n')
+              const body = [header, '', '| 检查 | 结果 | Chromium | Firefox | WebKit | axe-core |',
+                '| --- | --- | --- | --- | --- | --- |', ...rows.filter(Boolean)].join('\n')
               const { data: current } = await pulls.get({ ...repo, pull_number: pr.number })
               if (current.state !== 'open' || current.head.sha !== sha) continue
               if (previous) {

@@ -12,7 +12,8 @@
     "test": "pnpm build && node --test tests/*.test.mjs",
     "test:firefox": "pnpm build && node --import ./tests/firefox.mjs --test tests/browser.test.mjs",
     "test:webkit": "pnpm build && node --import ./tests/webkit.mjs --test tests/browser.test.mjs",
-    "release:local": "pnpm test && node release.mjs"
+    "release:local": "pnpm test && node release.mjs",
+    "test:a11y": "pnpm build && node tests/accessibility.mjs && node tests/zoom.mjs"
   },
   "repository": {
     "type": "git",
@@ -27,6 +28,7 @@
   "devDependencies": {
     "@rollup/plugin-json": "^6.2.0",
     "@rollup/plugin-node-resolve": "^16.1.0",
+    "axe-core": "^4.14.1",
     "i18next": "^27.2.17",
     "playwright": "1.66.1",
     "rollup": "^5.2.1",

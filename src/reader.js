@@ -204,6 +204,10 @@ export class Reader {
     const voice = voices.find(v => v.voiceURI === options.voice) ||
       voices.find(v => v.lang.replace('_', '-').toLowerCase() === this.locale.toLowerCase()) || voices[0]
     if (!voice) return this.finish('missingVoice')
+    // The page shares a single synthesis queue. Check again for each sentence.
+    if (this.synth.speaking || this.synth.pending || this.synth.paused) {
+      return this.finish('speechBusy')
+    }
     const { text, spans, hoverTarget, originalText } = this.history[this.index]
     if (hoverTarget && readableText(hoverTarget) !== originalText) {
       return this.finish('changed')
@@ -239,7 +243,9 @@ export class Reader {
       this.move(1)
     }
     msg.onerror = () => {
-      if (this.current === msg) this.finish('failed')
+      if (this.current !== msg) return
+      this.current = null
+      this.finish('failed')
     }
     this.synth.speak(msg)
   }

@@ -583,3 +583,204 @@ test('explicit locale matches only local voices and switching stops playback', a
   assert.deepEqual(await p.evaluate(() => [AssistEntry.locale,AssistEntry.reader.queue,said.length]), ['zh-CN',null,2])
   assert.equal(await p.locator('[data-id=pause]').textContent(), '暂停')
 })
+
+test('keyboard shortcuts restore the previous control and step limits keep focus', async t => {
+  const p = await demo(t)
+  await p.keyboard.press('Escape')
+  const link = p.locator('footer a')
+  await link.focus()
+  await p.keyboard.press('Alt+Shift+a')
+  await p.locator('[data-id="rate-"]').focus()
+  await p.keyboard.press('Enter')
+  assert.ok(await p.locator('[data-id="rate+"]').evaluate(el => el.matches(':focus')))
+  await p.keyboard.press('Escape')
+  assert.ok(await link.evaluate(el => el.matches(':focus')))
+})
+
+test('keyboard focus behind the panel stays on the page and becomes visible', async t => {
+  const p = await demo(t)
+  await p.evaluate(() => {
+    const target = document.createElement('button')
+    target.id = 'covered'
+    target.textContent = 'Target'
+    target.style.cssText = 'position:fixed;right:45px;top:55px'
+    AssistEntry.host.before(target)
+  })
+  await p.keyboard.press('Shift+Tab')
+  await p.waitForFunction(() => document.activeElement.id === 'covered')
+  assert.ok(await p.locator('aside').isHidden())
+  assert.ok(await p.locator('#covered').evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return document.elementFromPoint(box.left + 5, box.top + 5) === el
+  }))
+})
+
+test('position buttons move the panel and launcher without dragging', async t => {
+  const p = await demo(t)
+  await p.locator('#position summary').click()
+  const start = await p.locator('aside').boundingBox()
+  await p.locator('#movePanel [data-move=Left]').click()
+  assert.ok((await p.locator('aside').boundingBox()).x < start.x)
+  await p.locator('#moveButton [data-move=Left]').click()
+  await p.locator('#moveButton [data-move=Up]').click()
+  await press(p,'collapse')
+  const ball = await p.locator('.launcher').boundingBox()
+  assert.ok(ball.x < 20 && ball.y < 400)
+})
+
+test('320 CSS pixel reflow, text spacing, control names and target sizes', async t => {
+  const p = await demo(t, 320)
+  await p.setViewportSize({width:320,height:256})
+  await p.evaluate(() => {
+    AssistEntry.setLocale('en')
+    const style = document.createElement('style')
+    style.textContent = '* {letter-spacing:.12em !important; word-spacing:.16em !important; line-height:1.5 !important}'
+    AssistEntry.root.append(style)
+    AssistEntry.root.querySelectorAll('details').forEach(el => el.open = true)
+  })
+  const problems = await p.locator('aside').evaluate(panel => {
+    const failures = []
+    if (panel.scrollWidth > panel.clientWidth || panel.querySelector('section').scrollWidth > panel.querySelector('section').clientWidth) failures.push('overflow')
+    for (const el of panel.querySelectorAll('button,select,summary,input')) {
+      if (!el.offsetWidth) continue
+      el.scrollIntoView({block:'nearest'})
+      const box = el.getBoundingClientRect()
+      if (box.width < 24 || box.height < 24 || box.left < 0 || box.right > innerWidth ||
+          box.top < 0 || box.bottom > innerHeight) failures.push(el.outerHTML.slice(0,100))
+      if (el.type === 'range' && (!el.labels.length || !el.getAttribute('aria-valuetext'))) failures.push(el.name)
+    }
+    return failures
+  })
+  assert.deepEqual(problems, [])
+})
+
+test('forced colors preserve keyboard focus and reduced motion disables toolbar transitions', async t => {
+  const p = await demo(t)
+  await p.emulateMedia({forcedColors:'active', reducedMotion:'reduce'})
+  await p.keyboard.press('Tab')
+  const result = await p.evaluate(() => {
+    const el = AssistEntry.root.activeElement
+    const css = getComputedStyle(el)
+    return [css.outlineStyle,css.outlineWidth,css.transitionDuration,css.animationName]
+  })
+  assert.equal(result[0], 'solid')
+  assert.ok(parseFloat(result[1]) >= 2)
+  assert.deepEqual(result.slice(2), ['0s','none'])
+})
+
+test('toolbar text and non-text colors meet contrast thresholds', async t => {
+  const p = await demo(t)
+  const ratios = await p.evaluate(() => {
+    function luminance(color) {
+      const [r,g,b] = color.match(/\d+/g).map(n => {
+        const value = Number(n) / 255
+        return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4
+      })
+      return .2126*r + .7152*g + .0722*b
+    }
+    function ratio(a,b) {
+      const x = luminance(a), y = luminance(b)
+      return (Math.max(x,y) + .05) / (Math.min(x,y) + .05)
+    }
+    const css = selector => getComputedStyle(AssistEntry.root.querySelector(selector))
+    const bg = css('aside').backgroundColor
+    const samples = {
+      status: ratio(css('[role=status]').color,bg),
+      symbol: ratio(css('[data-id="rate-"]').color,bg),
+      border: ratio(css('#locale').borderColor,bg),
+      primary: ratio(css('[data-id=read]').color,css('[data-id=read]').backgroundColor),
+      header: ratio(css('header').color,css('header').backgroundColor)
+    }
+    const palette = AssistEntry.root.querySelector('[name=palette]')
+    for (const option of palette.options) {
+      palette.value = option.value
+      palette.dispatchEvent(new Event('input', {bubbles:true}))
+      for (const selector of ['h1','main p','footer a']) {
+        const style = getComputedStyle(document.querySelector(selector))
+        samples[option.value + ' ' + selector] = ratio(style.color, style.backgroundColor)
+      }
+    }
+    return samples
+  })
+  for (const [name,value] of Object.entries(ratios)) {
+    assert.ok(value >= (['symbol','border'].includes(name) ? 3 : 4.5), name + ' ' + value)
+  }
+})
+
+test('speech controls expose availability without repeating live messages for every sentence', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  const previous = p.locator('[data-id=previous]')
+  const pause = p.locator('[data-id=pause]')
+  assert.equal(await pause.getAttribute('aria-disabled'), 'true')
+  await p.locator('main').evaluate(el => el.textContent = '第一句。第二句。')
+  await press(p,'read')
+  assert.equal(await previous.getAttribute('aria-disabled'), 'true')
+  assert.equal(await pause.getAttribute('aria-disabled'), 'false')
+  const mutations = await p.evaluate(() => {
+    const observer = new MutationObserver(() => {})
+    observer.observe(AssistEntry.status, {childList:true, subtree:true, characterData:true})
+    lastMessage.onend()
+    const count = observer.takeRecords().length
+    observer.disconnect()
+    return count
+  })
+  assert.equal(mutations, 0)
+  assert.equal(await previous.getAttribute('aria-disabled'), 'false')
+  await p.evaluate(() => lastMessage.onend())
+  assert.equal(await pause.getAttribute('aria-disabled'), 'true')
+  assert.equal(await previous.getAttribute('aria-disabled'), 'true')
+})
+
+test('Escape respects a native select inside a shadow root', async t => {
+  const p = await demo(t)
+  await p.locator('#locale').focus()
+  await p.keyboard.press('Escape')
+  assert.ok(await p.locator('aside').isVisible())
+  await p.locator('[data-id=collapse]').focus()
+  await p.keyboard.press('Escape')
+  assert.ok(await p.locator('aside').isHidden())
+})
+
+test('all step buttons expose distinct localized names and descriptions', async t => {
+  const p = await demo(t,320)
+  for (const locale of ['zh-CN','en']) {
+    await p.evaluate(lang => AssistEntry.setLocale(lang), locale)
+    const names = new Set()
+    for (const button of await p.locator('.step button').all()) {
+      const name = await button.getAttribute('aria-label')
+      assert.ok(name)
+      assert.equal(await button.getAttribute('title'), name)
+      assert.equal(await p.getByRole('button',{name,exact:true}).count(),1)
+      names.add(name)
+    }
+    assert.equal(names.size,6)
+  }
+})
+
+test('reading yields to page speech before starting and between sentences', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.evaluate(() => {
+    window.cancels = 0
+    speechSynthesis.cancel = () => window.cancels++
+    document.querySelector('main').textContent = '第一句。第二句。'
+    for (const key of ['speaking','pending','paused']) {
+      Object.defineProperty(speechSynthesis,key,{get:() => window.busy === key})
+    }
+  })
+  for (const key of ['speaking','pending','paused']) {
+    await p.evaluate(value => window.busy = value,key)
+    await press(p,'read')
+    assert.equal(await p.evaluate(() => AssistEntry.status.textContent), await p.evaluate(() => AssistEntry.t('speechBusy')))
+    assert.deepEqual(await p.evaluate(() => [said.length,cancels]),[0,0])
+  }
+  await p.evaluate(() => window.busy = null)
+  await press(p,'read')
+  await p.evaluate(() => { window.busy = 'pending'; lastMessage.onend() })
+  assert.deepEqual(await p.evaluate(() => [said.length,cancels,AssistEntry.reader.queue]),[1,0,null])
+  await p.evaluate(() => window.busy = null)
+  await press(p,'read')
+  await p.evaluate(() => lastMessage.onerror())
+  assert.deepEqual(await p.evaluate(() => [said.length,cancels]),[2,0])
+})
