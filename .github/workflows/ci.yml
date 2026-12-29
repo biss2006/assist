@@ -50,6 +50,10 @@ jobs:
         if: matrix.browser == 'chromium'
         run: node tests/accessibility.mjs
 
+      - name: Check keyboard navigation at 400% page zoom
+        if: matrix.browser == 'chromium'
+        run: node tests/zoom.mjs
+
       - name: Upload accessibility report
         if: always() && matrix.browser == 'chromium' && hashFiles('accessibility-report.json') != ''
         uses: actions/upload-artifact@v6

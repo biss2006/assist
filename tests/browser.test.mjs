@@ -757,3 +757,30 @@ test('all step buttons expose distinct localized names and descriptions', async 
     assert.equal(names.size,6)
   }
 })
+
+test('reading yields to page speech before starting and between sentences', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.evaluate(() => {
+    window.cancels = 0
+    speechSynthesis.cancel = () => window.cancels++
+    document.querySelector('main').textContent = '第一句。第二句。'
+    for (const key of ['speaking','pending','paused']) {
+      Object.defineProperty(speechSynthesis,key,{get:() => window.busy === key})
+    }
+  })
+  for (const key of ['speaking','pending','paused']) {
+    await p.evaluate(value => window.busy = value,key)
+    await press(p,'read')
+    assert.equal(await p.evaluate(() => AssistEntry.status.textContent), await p.evaluate(() => AssistEntry.t('speechBusy')))
+    assert.deepEqual(await p.evaluate(() => [said.length,cancels]),[0,0])
+  }
+  await p.evaluate(() => window.busy = null)
+  await press(p,'read')
+  await p.evaluate(() => { window.busy = 'pending'; lastMessage.onend() })
+  assert.deepEqual(await p.evaluate(() => [said.length,cancels,AssistEntry.reader.queue]),[1,0,null])
+  await p.evaluate(() => window.busy = null)
+  await press(p,'read')
+  await p.evaluate(() => lastMessage.onerror())
+  assert.deepEqual(await p.evaluate(() => [said.length,cancels]),[2,0])
+})

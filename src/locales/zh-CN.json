@@ -70,6 +70,7 @@
   "paused": "已暂停",
   "unsupported": "此浏览器不支持语音朗读",
   "loading": "正在加载本地语音",
+  "speechBusy": "网页语音正在使用或已暂停，请在播放结束后重试。",
   "missingVoice": "未找到本地中文语音，请安装系统中文语音包",
   "changed": "正文已变化，请重新朗读",
   "speaking": "正在朗读",

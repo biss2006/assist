@@ -13,7 +13,7 @@
     "test:firefox": "pnpm build && node --import ./tests/firefox.mjs --test tests/browser.test.mjs",
     "test:webkit": "pnpm build && node --import ./tests/webkit.mjs --test tests/browser.test.mjs",
     "release:local": "pnpm test && node release.mjs",
-    "test:a11y": "pnpm build && node tests/accessibility.mjs"
+    "test:a11y": "pnpm build && node tests/accessibility.mjs && node tests/zoom.mjs"
   },
   "repository": {
     "type": "git",

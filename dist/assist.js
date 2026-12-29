@@ -2699,6 +2699,7 @@ SOFTWARE.
     paused: "已暂停",
     unsupported: "此浏览器不支持语音朗读",
     loading: "正在加载本地语音",
+    speechBusy: "网页语音正在使用或已暂停，请在播放结束后重试。",
     missingVoice: "未找到本地中文语音，请安装系统中文语音包",
     changed: "正文已变化，请重新朗读",
     speaking: "正在朗读",
@@ -2784,6 +2785,7 @@ SOFTWARE.
     paused: "Paused",
     unsupported: "This browser does not support speech synthesis.",
     loading: "Loading local voices…",
+    speechBusy: "Page speech is busy or paused. Try again when it finishes.",
     missingVoice: "No local English voice found. Install an English voice on your device.",
     changed: "The text has changed. Start reading again.",
     speaking: "Reading aloud",
@@ -3318,6 +3320,10 @@ SOFTWARE.
       const voice = voices.find(v => v.voiceURI === options.voice) ||
         voices.find(v => v.lang.replace('_', '-').toLowerCase() === this.locale.toLowerCase()) || voices[0];
       if (!voice) return this.finish('missingVoice')
+      // The page shares a single synthesis queue. Check again for each sentence.
+      if (this.synth.speaking || this.synth.pending || this.synth.paused) {
+        return this.finish('speechBusy')
+      }
       const { text, spans, hoverTarget, originalText } = this.history[this.index];
       if (hoverTarget && readableText(hoverTarget) !== originalText) {
         return this.finish('changed')
@@ -3353,7 +3359,9 @@ SOFTWARE.
         this.move(1);
       };
       msg.onerror = () => {
-        if (this.current === msg) this.finish('failed');
+        if (this.current !== msg) return
+        this.current = null;
+        this.finish('failed');
       };
       this.synth.speak(msg);
     }
