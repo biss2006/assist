@@ -1332,3 +1332,27 @@ test('reset forgets a bookmark and selection reading never overwrites it', async
   await p.evaluate(() => AssistEntry.reset())
   assert.equal(await p.evaluate(() => sessionStorage.getItem('wza-assist:bookmark')),null)
 })
+
+test('ESM import is inert and supports component remounts without globals', async t => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  await page.route('https://assist.test/**', route => route.request().url().endsWith('.mjs')
+    ? route.fulfill({ path:resolve('dist/assist.mjs'), contentType:'text/javascript' })
+    : route.fulfill({ contentType:'text/html', body:'<!doctype html><html lang="en"><body></body></html>' }))
+  await page.goto('https://assist.test/')
+  const result = await page.evaluate(async () => {
+    const { default:Assist } = await import('/assist.mjs')
+    const initial = document.body.childElementCount
+    const states = []
+    for (let i = 0; i < 2; i++) {
+      const tools = new Assist({ namespace:'example', nonce:'test' })
+      const off = tools.message.subscribe('openState', value => states.push(value))
+      tools.show()
+      tools.close()
+      off()
+      tools.destroy()
+    }
+    return [initial, states, document.body.childElementCount, 'AssistEntry' in window]
+  })
+  assert.deepEqual(result, [0, [true, false, true, false], 0, false])
+})

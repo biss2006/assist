@@ -1,11 +1,8 @@
 {
-  "name": "assist",
+  "name": "@b1ss/assist",
   "version": "0.4.0",
-  "description": "网站无障碍阅读工具条",
+  "description": "Accessible reading toolbar with local speech, display controls and multilingual UI",
   "packageManager": "pnpm@12.31.0",
-  "engines": {
-    "node": "26.x"
-  },
   "scripts": {
     "start": "rollup --config --watch --environment ENV:development",
     "docs:cdn": "pnpm build && node scripts/sync-readme.mjs",
@@ -14,7 +11,9 @@
     "test:firefox": "pnpm build && node --import ./tests/firefox.mjs --test tests/browser.test.mjs",
     "test:webkit": "pnpm build && node --import ./tests/webkit.mjs --test tests/browser.test.mjs",
     "release:local": "pnpm test && node release.mjs",
-    "test:a11y": "pnpm build && node tests/accessibility.mjs && node tests/zoom.mjs"
+    "test:a11y": "pnpm build && node tests/accessibility.mjs && node tests/zoom.mjs",
+    "prepack": "npm run build",
+    "pack:local": "node -e \"require('node:fs').mkdirSync('release',{recursive:true})\" && npm pack --pack-destination release"
   },
   "repository": {
     "type": "git",
@@ -35,7 +34,24 @@
     "playwright": "1.66.1",
     "rollup": "^5.2.1",
     "rollup-plugin-serve": "^3.0.2",
-    "terser": "5.44.1"
+    "terser": "5.44.1",
+    "typescript": "5.9.3"
   },
-  "private": true
+  "private": true,
+  "files": [
+    "dist/assist.mjs",
+    "types/assist.d.mts",
+    "README.zh-CN.md"
+  ],
+  "types": "./types/assist.d.mts",
+  "module": "./dist/assist.mjs",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./types/assist.d.mts",
+        "default": "./dist/assist.mjs"
+      }
+    }
+  },
+  "sideEffects": false
 }

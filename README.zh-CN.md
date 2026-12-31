@@ -22,6 +22,20 @@
 
 jsDelivr 读取 Git 标签中的文件。升级时同时替换 URL 和完整性值，避免把固定哈希与 @latest 或分支名混用。[Release](https://github.com/biss2006/assist/releases) 可直接复制发布说明中的代码。
 
+### ESM 与 TypeScript（本地预览）
+
+包尚未发布到 npm。先按[开发指南](DEVELOPER.zh-CN.md#本地打包)安装本地压缩包。导入模块不会创建悬浮球。只在客户端调用下面的函数，组件卸载时调用返回的清理函数。页面需有 `#article`，也可以省略 `content` 自动识别正文。不要同时加载自动挂载脚本。
+
+~~~ts
+import Assist, { type AssistOptions } from '@b1ss/assist'
+
+export function mountToolbar() {
+  const options: AssistOptions = { locale: 'auto', content: '#article' }
+  const toolbar = new Assist(options)
+  return () => toolbar.destroy()
+}
+~~~
+
 ### 自托管
 
 复制 [dist/assist-entry.js](dist/assist-entry.js) 到自己网站的静态目录。下例假定放在 /assets/ 下。

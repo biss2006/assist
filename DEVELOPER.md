@@ -15,6 +15,14 @@ pnpm start
 
 Open [the local example](http://127.0.0.1:3000/example/index.html). Run `pnpm build` to generate both standalone UMD bundles. Tests build first and serve the example to Playwright offline. Speech tests use mocks. Verify actual voices and pronunciation on target devices.
 
+## Local package
+
+Run `pnpm run pack:local` at the repository root. It rebuilds and writes a tarball to `release/`. In a consuming project, run `npm install /absolute/path/to/release/b1ss-assist-0.4.0.tgz` using the actual filename printed by the command. The preview inherits the repository version and keeps `private: true`. Tag pushes do not publish to npm.
+
+The [README example](README.md#esm-and-typescript-local-preview) uses the manual ESM entry. For plain JavaScript use `import Assist from '@b1ss/assist'`. Return the cleanup function from React’s `useEffect`, or create the instance in Vue’s `onMounted` and clean up in `onBeforeUnmount`. Pass `nonce` explicitly for style CSP. The module neither reads global options nor sets globals. The generated `dist/assist.mjs` stays out of Git.
+
+`pnpm test` installs the tarball offline and checks server imports, TypeScript NodeNext and Bundler resolution, and browser remounts. Keep the [declarations](types/assist.d.mts) and [consumer test](tests/package.test.mjs) in sync with public API changes.
+
 ## Choose one entry point
 
 - [assist-entry.js](dist/assist-entry.js) mounts automatically. Configure `window.AssistOptions` first. The global `AssistEntry` is the instance.
