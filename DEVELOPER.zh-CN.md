@@ -79,7 +79,7 @@ window.AssistOptions = {
 
 1. 执行 `pnpm install --frozen-lockfile` 和 `pnpm exec playwright install chromium firefox webkit`。
 2. 更新 package.json 的三段式版本号，执行 `pnpm run test:firefox` 和 `pnpm run test:webkit` 复测。
-3. 执行 `pnpm run release:local`。构建及 Chromium 回归测试完成后，在 release/v版本号/ 生成两个独立入口和 manifest.json。重复执行将覆盖相同版本的本地文件。
+3. 执行 `pnpm run release:local`。构建及 Chromium 回归测试完成后，在 release/v版本号/ 生成两个入口的普通版与压缩版、assist-loader.js 和 manifest.json。重复执行将覆盖相同版本的本地文件。
 4. 选择一个入口复制到自己的静态目录。manifest.json 包含字节数和 SHA-384 完整性值，供核对部署文件。使用 SRI 时将对应的 integrity 值填入 script 标签，跨域使用还需配置 CORS。
 
 release/ 已忽略，不会自动上传。仓库中的 dist/ 与源码一同提交。
@@ -87,7 +87,7 @@ release/ 已忽略，不会自动上传。仓库中的 dist/ 与源码一同提�
 ## GitHub Actions
 
 - 推送到任意分支或创建、更新 Pull Request 时运行 CI，分别执行 Chromium、Firefox 和 WebKit（对应 Safari 内核）回归测试。本地可用 `pnpm run test:webkit` 复测。
-- 推送形如 `v0.1.0` 的标签时运行 Publish：校验标签与 package.json 版本一致，完成三套浏览器测试后生成产物，并以 GitHub Release 形式发布 assist.js、assist-entry.js 和 manifest.json。标签必须带 `v` 前缀。
+- 推送形如 `v0.1.0` 的标签时运行 Publish：校验标签与 package.json 版本一致，完成三套浏览器测试后生成产物，并以 GitHub Release 形式发布四个脚本、回退加载器和 manifest.json。标签必须带 `v` 前缀。
 
 ## 框架接入与验证范围
 
@@ -126,3 +126,10 @@ npm test
 4. 执行 pnpm test。资源测试检查键名、键集合和空值。再用目标语言检查 320px 窄屏、键盘焦点、辅助名称、语音缺失提示和实际设备发音。运行 pnpm build 后同时提交 dist 两份产物。
 
 当前内置语言采用从左到右的布局。添加从右到左的语言还需适配方向、停靠和焦点顺序。
+
+## 发布校验与性能预算
+
+- 使用生产构建命令 `pnpm build`，把 dist/ 下四个文件一并提交。开发监听模式只生成普通版。CI 将重建结果与当前提交逐字节比对。两个压缩脚本各自上限为 100 KiB，使用 Node gzip 级别 9 时各自上限为 32 KiB。
+- manifest.json 的 files 记录每个入口的 bytes、gzipBytes、integrity、url 和 html。仅在对应标签发布后使用 CDN 地址。手动构造入口 assist.min.js 需要自行创建实例。自动入口 assist-entry.min.js 会自行挂载。
+- 发布后独立任务下载并比对六个附件，核对 jsDelivr 四个脚本的响应类型、跨域许可及内容。若 CDN 尚未同步，等待后仅重跑失败任务。不要移动已发布标签。若字节确实不一致，应检查构建并发布新版本。
+- 浏览器测试在 5000 个段落上记录构造和首次字号调整的同步耗时，检查默认状态下更新正文不会触发字号重算。耗时受硬件影响，仅作参考。

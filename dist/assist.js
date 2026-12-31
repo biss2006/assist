@@ -1,4 +1,4 @@
-/*! Assist | MIT | https://github.com/bishshi/assist */
+/*! Assist | MIT | https://github.com/biss2006/assist */
 /*! The MIT License (MIT)
 
 Copyright (c) 2011-present i18next

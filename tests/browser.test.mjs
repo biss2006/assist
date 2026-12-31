@@ -1,3 +1,4 @@
+import { cdn, loader, manifest } from '../scripts/delivery.mjs'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium, firefox, webkit } from 'playwright'
@@ -783,4 +784,71 @@ test('reading yields to page speech before starting and between sentences', asyn
   await press(p,'read')
   await p.evaluate(() => lastMessage.onerror())
   assert.deepEqual(await p.evaluate(() => [said.length,cancels]),[2,0])
+})
+
+test('pinned loader verifies CDN and local bytes and never retries twice', async t => {
+  const file = 'assist-entry.min.js'
+  const meta = (await manifest()).files[file]
+  for (const scenario of ['ok','offline','corrupt','both-corrupt']) {
+    const page = await browser.newPage()
+    t.after(() => page.close())
+    const requests = []
+    await page.route('**/*', route => {
+      const url = route.request().url()
+      if (url === 'https://site.test/') return route.fulfill({contentType:'text/html',body:'<main>Demo</main>'})
+      requests.push(url)
+      const remote = url === cdn + file
+      if (remote && scenario === 'offline') return route.abort()
+      const bad = scenario === 'both-corrupt' || (remote && scenario === 'corrupt')
+      return route.fulfill({
+        contentType:'application/javascript', headers:{'access-control-allow-origin':'*'},
+        ...(bad ? {body:'window.badScript = true'} : {path:'dist/' + file})
+      })
+    })
+    await page.goto('https://site.test/')
+    await page.evaluate(() => {
+      document.addEventListener('error', e => {
+        if (e.target.src?.startsWith(location.origin)) window.localFailed = true
+      }, true)
+    })
+    await page.addScriptTag({content:loader(file,meta.integrity)})
+    await page.waitForFunction(() => window.localFailed || window.AssistEntry?.host?.isConnected, null,{timeout:5000})
+    assert.deepEqual(requests, scenario === 'ok' ? [meta.url] : [meta.url,'https://site.test/assets/' + file])
+    assert.equal(await page.evaluate(() => !!window.badScript), false)
+    assert.equal(await page.locator('#wza-assist').count(), scenario === 'both-corrupt' ? 0 : 1)
+    await page.close()
+  }
+})
+
+test('minified constructor stays idle during large article updates', async t => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  await page.setContent('<main>' + '<p>Article text</p>'.repeat(5000) + '</main>')
+  await page.addScriptTag({path:resolve('dist/assist.min.js')})
+  const result = await page.evaluate(async () => {
+    const start = performance.now()
+    const app = new AssistEntry()
+    const mountMs = performance.now() - start
+    const article = document.querySelector('main')
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    await frame()
+    let refreshes = 0
+    const refresh = app.fonts.refresh.bind(app.fonts)
+    app.fonts.refresh = () => { refreshes++; refresh() }
+    for (const el of article.children) el.firstChild.data = 'Updated'
+    article.append(document.createElement('p'))
+    await frame()
+    await frame()
+    const idle = refreshes
+    app.show()
+    const begin = performance.now()
+    app.action('font+')
+    const scaleMs = performance.now() - begin
+    const marked = app.fonts.marked.length
+    app.destroy()
+    return {mountMs, scaleMs, idle, marked}
+  })
+  console.log(browserName, '5000 paragraphs', result)
+  assert.equal(result.idle,0)
+  assert.equal(result.marked,5000)
 })

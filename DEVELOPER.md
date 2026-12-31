@@ -97,7 +97,14 @@ Both bundles embed i18next and the catalogs. Adding a right-to-left language als
 
 1. Install dependencies with the frozen lockfile and run `pnpm exec playwright install chromium firefox webkit`.
 2. Update the three-part version in package.json. Run `pnpm run test:firefox` and `pnpm run test:webkit`.
-3. Run `pnpm run release:local`. After the build and Chromium checks, find both bundles and manifest.json in `release/v<version>/`. Repeating the command overwrites that local version. Git ignores release/ but tracks dist/.
+3. Run `pnpm run release:local`. After the build and Chromium checks, find both regular and minified entry points, assist-loader.js and manifest.json in `release/v<version>/`. Repeating the command overwrites that local version. Git ignores release/ but tracks dist/.
 4. Deploy one entry point. The manifest includes file sizes and SHA-384 integrity strings. Configure CORS for cross-origin scripts using subresource integrity.
 
-[CI](.github/workflows/ci.yml) tests every branch push and pull request with Chromium, Firefox and WebKit. The Chromium job also runs the framework suite. [CI report](.github/workflows/ci-report.yml) updates the matching PR comment. Pushing a tag such as `v0.1.0` starts [Publish](.github/workflows/publish.yml). It checks the tag against package.json, runs the browser suites and publishes both bundles and the manifest as GitHub Release assets.
+[CI](.github/workflows/ci.yml) tests every branch push and pull request with Chromium, Firefox and WebKit. The Chromium job also runs the framework suite. [CI report](.github/workflows/ci-report.yml) updates the matching PR comment. Pushing a tag such as `v0.1.0` starts [Publish](.github/workflows/publish.yml). It checks the tag against package.json, runs the browser suites and publishes all four bundles, the fallback loader and the manifest as GitHub Release assets.
+
+## Release verification and performance budgets
+
+- Run `pnpm build` and commit all four files in dist/. Watch mode only generates readable scripts. CI compares rebuilt bytes with the checkout. Each minified script must fit 100 KiB raw and 32 KiB with Node gzip level 9.
+- Each manifest.json files entry lists bytes, gzipBytes, integrity, url and html. Use CDN URLs only after publishing the matching tag. assist.min.js exposes the constructor and requires manual initialization. assist-entry.min.js mounts automatically.
+- A separate post-release job downloads and compares all six assets, then checks the JavaScript MIME type, CORS and exact bytes for four jsDelivr URLs. If propagation is delayed, rerun only the failed job later. Keep published tags immutable. Investigate persistent mismatches and cut a new version for fixes.
+- Browser tests log synchronous mount and first font adjustment times on 5,000 paragraphs. Timings are diagnostic. The tests require zero font refreshes for article updates at the default scale.

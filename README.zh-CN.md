@@ -8,6 +8,21 @@
 
 ## 快速接入
 
+### jsDelivr
+
+将下列代码放入网站的公共布局。示例固定到已发布的 v0.2.0，加载后自动显示悬浮球。如已使用自托管脚本，请只保留一个入口。
+
+~~~html
+<script defer
+  src="https://cdn.jsdelivr.net/gh/biss2006/assist@v0.2.0/dist/assist-entry.js"
+  integrity="sha384-6ef6Af1WbAunViJzPkjEbMqYcVmL2+t+hqWGfECRn3mwWGj7jXbNlpfBNN8jt+zr"
+  crossorigin="anonymous"></script>
+~~~
+
+jsDelivr 读取 Git 标签中的文件。升级时同时替换 URL 和完整性值，避免把固定哈希与 @latest 或分支名混用。后续提供压缩版的 [Release](https://github.com/biss2006/assist/releases) 可直接复制发布说明中的代码。v0.2.0 只有普通版。
+
+### 自托管
+
 复制 [dist/assist-entry.js](dist/assist-entry.js) 到自己网站的静态目录。下例假定放在 /assets/ 下。
 
 ```html
@@ -25,6 +40,16 @@
 已有网站升级后默认增加悬浮球。希望维持原外观时请选择仅网站按钮。多个入口可用 `<button type="button" data-assist-open>阅读设置</button>`。旧版 div 入口仍可使用，动态插入的入口请用原生 button。
 
 直接打开 [示例页](example/index.html) 即可试用。正式接入建议使用同源静态文件。如使用自己的 CDN，把脚本路径改成固定版本地址；推送版本标签后会在 GitHub Releases 发布对应产物。
+
+### 可选的本地回退
+
+若同一个版本的 Release 提供 assist-loader.js 和 assist-entry.min.js，将两者放到网站的 /assets/ 下。仅引入下方脚本，配置项须提前设置。
+
+~~~html
+<script defer src="/assets/assist-loader.js"></script>
+~~~
+
+加载器异步请求 CDN，在加载错误或完整性校验失败时尝试一次同源文件，两者使用同一 SHA-384 值。回退不处理脚本运行时异常。若需要固定执行顺序或避免第三方请求，直接自托管入口文件。
 
 ## 多语言
 

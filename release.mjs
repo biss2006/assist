@@ -1,20 +1,16 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
-import pkg from './package.json' with { type: 'json' }
+import { files, folder, loader, manifest } from './scripts/delivery.mjs'
 
-const { version } = pkg
-if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('版本号格式无效')
-
-const folder = 'release/v' + version
+const data = await manifest()
 await mkdir(folder, { recursive:true })
-const manifest = { version, files:{} }
-for (const file of ['assist-entry.js','assist.js']) {
+for (const file of files) {
   const bytes = await readFile('dist/' + file)
-  const integrity = 'sha384-' + createHash('sha384').update(bytes).digest('base64')
   const target = folder + '/' + file
   await writeFile(target, bytes)
-  if (!bytes.equals(await readFile(target))) throw Error('复制校验失败 ' + file)
-  manifest.files[file] = { bytes:bytes.length, integrity }
+  if (!bytes.equals(await readFile(target))) throw Error('Copy verification failed for ' + file)
 }
-await writeFile(folder + '/manifest.json', JSON.stringify(manifest,null,2) + '\n')
-console.log(folder, manifest)
+const entry = 'assist-entry.min.js'
+const meta = data.files[entry]
+await writeFile(folder + '/assist-loader.js', loader(entry, meta.integrity))
+await writeFile(folder + '/manifest.json', JSON.stringify(data,null,2) + '\n')
+console.log(folder, meta.html)
