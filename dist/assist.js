@@ -27,2606 +27,6 @@ SOFTWARE.
   (global = typeof globalThis !== 'undefined' ? globalThis : global || self, global.AssistEntry = factory());
 })(this, (function () { 'use strict';
 
-  const isString = obj => typeof obj === 'string';
-  const defer = () => {
-    let res;
-    let rej;
-    const promise = new Promise((resolve, reject) => {
-      res = resolve;
-      rej = reject;
-    });
-    promise.resolve = res;
-    promise.reject = rej;
-    return promise;
-  };
-  const makeString = object => {
-    if (object == null) return '';
-    return String(object);
-  };
-  const isSafeLanguageCode = code => isString(code) && /^[A-Za-z0-9_@.-]{1,128}$/.test(code) && !code.includes('..') && !['__proto__', 'constructor', 'prototype'].includes(code);
-  const callbackApiOf = plugin => plugin?.callbackApi ?? plugin?.constructor?.callbackApi;
-  const copy = (a, s, t) => {
-    a.forEach(m => {
-      if (s[m]) t[m] = s[m];
-    });
-  };
-  const lastOfPathSeparatorRegExp = /###/g;
-  const cleanKey = key => key && key.includes('###') ? key.replace(lastOfPathSeparatorRegExp, '.') : key;
-  const canNotTraverseDeeper = object => !object || typeof object !== 'object' && typeof object !== 'function';
-  const getLastOfPath = (object, path, Empty) => {
-    const stack = !isString(path) ? path : path.split('.');
-    let stackIndex = 0;
-    while (stackIndex < stack.length - 1) {
-      if (canNotTraverseDeeper(object)) return {};
-      const key = cleanKey(stack[stackIndex]);
-      if (!object[key] && Empty) object[key] = new Empty();
-      if (Object.prototype.hasOwnProperty.call(object, key)) {
-        object = object[key];
-      } else {
-        object = {};
-      }
-      ++stackIndex;
-    }
-    if (canNotTraverseDeeper(object)) return {};
-    return {
-      obj: object,
-      k: cleanKey(stack[stackIndex])
-    };
-  };
-  const setPath = (object, path, newValue) => {
-    const {
-      obj,
-      k
-    } = getLastOfPath(object, path, Object);
-    if (obj !== undefined && !(Array.isArray(obj) && k === 'length') || path.length === 1) {
-      obj[k] = newValue;
-      return;
-    }
-    let e = path[path.length - 1];
-    let p = path.slice(0, path.length - 1);
-    let last = getLastOfPath(object, p, Object);
-    while (last.obj === undefined && p.length) {
-      e = `${p[p.length - 1]}.${e}`;
-      p = p.slice(0, p.length - 1);
-      last = getLastOfPath(object, p, Object);
-      if (last?.obj && typeof last.obj[`${last.k}.${e}`] !== 'undefined') {
-        last.obj = undefined;
-      }
-    }
-    last.obj[`${last.k}.${e}`] = newValue;
-  };
-  const pushPath = (object, path, newValue, concat) => {
-    const {
-      obj,
-      k
-    } = getLastOfPath(object, path, Object);
-    if (!Object.prototype.hasOwnProperty.call(obj, k) || !obj[k]) obj[k] = [];
-    obj[k].push(newValue);
-  };
-  const getPath = (object, path) => {
-    const {
-      obj,
-      k
-    } = getLastOfPath(object, path);
-    if (!obj) return undefined;
-    if (!Object.prototype.hasOwnProperty.call(obj, k)) return undefined;
-    return obj[k];
-  };
-  const getPathWithDefaults = (data, defaultData, key) => {
-    const value = getPath(data, key);
-    if (value !== undefined) {
-      return value;
-    }
-    return getPath(defaultData, key);
-  };
-  const isLeaf = value => value === null || typeof value !== 'object' || value instanceof String;
-  const deepExtend = (target, source, overwrite) => {
-    for (const prop in source) {
-      if (prop !== '__proto__' && prop !== 'constructor') {
-        if (Object.prototype.hasOwnProperty.call(target, prop)) {
-          if (isLeaf(target[prop]) || isLeaf(source[prop])) {
-            if (overwrite) target[prop] = source[prop];
-          } else {
-            deepExtend(target[prop], source[prop], overwrite);
-          }
-        } else {
-          target[prop] = source[prop];
-        }
-      }
-    }
-    return target;
-  };
-  const regexEscape = str => str.replace(/[\-\[\]\/\{\}\(\)\*\+\?\.\\\^\$\|]/g, '\\$&');
-  const _entityMap = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;'
-  };
-  const escape = data => {
-    if (isString(data)) {
-      return data.replace(/[&<>"']/g, s => _entityMap[s]);
-    }
-    return data;
-  };
-  class RegExpCache {
-    constructor(capacity) {
-      this.capacity = capacity;
-      this.regExpMap = new Map();
-      this.regExpQueue = [];
-    }
-    getRegExp(pattern) {
-      const regExpFromCache = this.regExpMap.get(pattern);
-      if (regExpFromCache !== undefined) {
-        return regExpFromCache;
-      }
-      const regExpNew = new RegExp(pattern);
-      if (this.regExpQueue.length === this.capacity) {
-        this.regExpMap.delete(this.regExpQueue.shift());
-      }
-      this.regExpMap.set(pattern, regExpNew);
-      this.regExpQueue.push(pattern);
-      return regExpNew;
-    }
-  }
-  const chars = [' ', ',', '?', '!', ';'];
-  const looksLikeObjectPathRegExpCache = new RegExpCache(20);
-  const looksLikeObjectPath = (key, nsSeparator, keySeparator) => {
-    nsSeparator = nsSeparator || '';
-    keySeparator = keySeparator || '';
-    const possibleChars = chars.filter(c => !nsSeparator.includes(c) && !keySeparator.includes(c));
-    if (possibleChars.length === 0) return true;
-    const r = looksLikeObjectPathRegExpCache.getRegExp(`(${possibleChars.map(c => c === '?' ? '\\?' : c).join('|')})`);
-    let matched = !r.test(key);
-    if (!matched) {
-      const ki = key.indexOf(keySeparator);
-      if (ki > 0 && !r.test(key.substring(0, ki))) {
-        matched = true;
-      }
-    }
-    return matched;
-  };
-  const MAX_JOINED_SEGMENTS = 100;
-  const deepFind = (obj, path, keySeparator = '.') => {
-    if (!obj) return undefined;
-    if (obj[path]) {
-      if (!Object.prototype.hasOwnProperty.call(obj, path)) return undefined;
-      return obj[path];
-    }
-    if (!keySeparator) {
-      return Object.prototype.hasOwnProperty.call(obj, path) ? obj[path] : undefined;
-    }
-    const tokens = path.split(keySeparator);
-    if (tokens.length > MAX_JOINED_SEGMENTS) {
-      return Object.prototype.hasOwnProperty.call(obj, path) ? obj[path] : undefined;
-    }
-    let current = obj;
-    for (let i = 0; i < tokens.length;) {
-      if (!current || typeof current !== 'object') {
-        return undefined;
-      }
-      let next;
-      let nextPath = '';
-      for (let j = i; j < tokens.length; ++j) {
-        if (j !== i) {
-          nextPath += keySeparator;
-        }
-        nextPath += tokens[j];
-        next = current[nextPath];
-        if ((typeof next === 'function' || nextPath === '__proto__') && !Object.prototype.hasOwnProperty.call(current, nextPath)) {
-          next = undefined;
-        }
-        if (next !== undefined) {
-          if (['string', 'number', 'boolean'].includes(typeof next) && j < tokens.length - 1) {
-            continue;
-          }
-          i += j - i + 1;
-          break;
-        }
-      }
-      current = next;
-    }
-    return current;
-  };
-  const getCleanedCode = code => code?.replace(/_/g, '-');
-  const isSpace = c => c === ' ' || c === '\t' || c === '\n' || c === '\r';
-  const splitFormats = (str, separator) => {
-    const formats = [];
-    let depth = 0;
-    let quoted = false;
-    let prev = '';
-    let start = 0;
-    for (let i = 0; i < str.length; i += 1) {
-      if (separator && depth === 0 && str.startsWith(separator, i)) {
-        formats.push(str.slice(start, i));
-        i += separator.length - 1;
-        start = i + 1;
-        quoted = false;
-        prev = '';
-        continue;
-      }
-      const c = str[i];
-      if (quoted) {
-        if (c === "'") {
-          let j = i + 1;
-          while (j < str.length && isSpace(str[j])) j += 1;
-          if (str[j] === ')' || str[j] === ';') {
-            quoted = false;
-            prev = c;
-          }
-        }
-      } else if (c === "'" && (prev === '(' || prev === ':' || prev === ';')) {
-        quoted = true;
-      } else {
-        if (c === '(') depth += 1;else if (c === ')' && depth > 0) depth -= 1;
-        if (!isSpace(c)) prev = c;
-      }
-    }
-    formats.push(str.slice(start));
-    return formats;
-  };
-
-  const consoleLogger = {
-    type: 'logger',
-    log(args) {
-      this.output('log', args);
-    },
-    warn(args) {
-      this.output('warn', args);
-    },
-    error(args) {
-      this.output('error', args);
-    },
-    output(type, args) {
-      console?.[type]?.apply?.(console, args);
-    }
-  };
-  class Logger {
-    constructor(concreteLogger, options = {}) {
-      this.init(concreteLogger, options);
-    }
-    init(concreteLogger, options = {}) {
-      this.prefix = options.prefix || 'i18next:';
-      this.logger = concreteLogger || consoleLogger;
-      this.options = options;
-      this.debug = options.debug;
-      this.seen = new Set();
-    }
-    log(...args) {
-      return this.forward(args, 'log', '', true);
-    }
-    warn(...args) {
-      return this.forward(args, 'warn', '', true);
-    }
-    error(...args) {
-      return this.forward(args, 'error', '');
-    }
-    deprecate(...args) {
-      return this.forward(args, 'warn', 'WARNING DEPRECATED: ', true);
-    }
-    once(key, lvl, ...args) {
-      if (!this.debug || this.seen.has(key) || this.seen.size >= 1000) return null;
-      this.seen.add(key);
-      return this[lvl](...args);
-    }
-    forward(args, lvl, prefix, debugOnly) {
-      if (debugOnly && !this.debug) return null;
-      args = args.map(a => isString(a) ? a.replace(/[\r\n\x00-\x1F\x7F]/g, ' ') : a);
-      if (isString(args[0])) args[0] = `${prefix}${this.prefix} ${args[0]}`;
-      return this.logger[lvl](args);
-    }
-    create(moduleName) {
-      return new Logger(this.logger, {
-        ...{
-          prefix: `${this.prefix}:${moduleName}:`
-        },
-        ...this.options
-      });
-    }
-    clone(options) {
-      options = options || this.options;
-      options.prefix = options.prefix || this.prefix;
-      return new Logger(this.logger, options);
-    }
-  }
-  var baseLogger = new Logger();
-
-  const onceListeners = new WeakSet();
-  class EventEmitter {
-    constructor() {
-      this.observers = {};
-    }
-    on(events, listener) {
-      events.split(' ').forEach(event => {
-        if (!this.observers[event]) this.observers[event] = new Map();
-        const numListeners = this.observers[event].get(listener) || 0;
-        this.observers[event].set(listener, numListeners + 1);
-      });
-      return this;
-    }
-    off(events, listener) {
-      (typeof events === 'string' ? events.split(' ') : [events]).forEach(event => {
-        if (!this.observers[event]) return;
-        if (!listener) {
-          delete this.observers[event];
-          return;
-        }
-        this.observers[event].delete(listener);
-        if (onceListeners.has(listener)) {
-          this.observers[event].forEach((_, observer) => {
-            if (observer.listener === listener) this.observers[event].delete(observer);
-          });
-        }
-      });
-    }
-    once(event, listener) {
-      const wrapper = (...args) => {
-        this.off(event, wrapper);
-        listener(...args);
-      };
-      wrapper.listener = listener;
-      onceListeners.add(listener);
-      this.on(event, wrapper);
-      return this;
-    }
-    emit(event, ...args) {
-      if (this.observers[event]) {
-        const cloned = Array.from(this.observers[event].entries());
-        cloned.forEach(([observer, numTimesAdded]) => {
-          for (let i = 0; i < numTimesAdded; i++) {
-            observer(...args);
-          }
-        });
-      }
-      if (this.observers['*']) {
-        const cloned = Array.from(this.observers['*'].entries());
-        cloned.forEach(([observer, numTimesAdded]) => {
-          for (let i = 0; i < numTimesAdded; i++) {
-            observer(event, ...args);
-          }
-        });
-      }
-    }
-  }
-
-  const nonEmptyBundles = new WeakSet();
-  const assertSeparateArguments = (method, ...args) => {
-    if (args.some(a => !isString(a))) {
-      throw new TypeError(`${method}: pass language, namespace${method === 'addResource' ? ' and key' : ''} as separate strings; the dotted form ('en.translation.key') was removed in i18next v27`);
-    }
-  };
-  class ResourceStore extends EventEmitter {
-    constructor(data, options = {
-      ns: ['translation'],
-      defaultNS: 'translation'
-    }, logger = baseLogger) {
-      super();
-      this.data = data || {};
-      this.options = options;
-      this.logger = logger.create('resourceStore');
-      if (this.options.keySeparator === undefined) {
-        this.options.keySeparator = '.';
-      }
-      if (this.options.ignoreJSONStructure === undefined) {
-        this.options.ignoreJSONStructure = true;
-      }
-    }
-    addNamespaces(ns) {
-      if (!this.options.ns.includes(ns)) {
-        this.options.ns.push(ns);
-      }
-    }
-    removeNamespaces(ns) {
-      const index = this.options.ns.indexOf(ns);
-      if (index > -1) {
-        this.options.ns.splice(index, 1);
-      }
-    }
-    getResource(lng, ns, key, options = {}) {
-      const keySeparator = options.keySeparator !== undefined ? options.keySeparator : this.options.keySeparator;
-      const ignoreJSONStructure = options.ignoreJSONStructure !== undefined ? options.ignoreJSONStructure : this.options.ignoreJSONStructure;
-      let path = [lng, ns];
-      if (key) {
-        if (Array.isArray(key)) {
-          path = [lng, ns, ...key];
-        } else if (isString(key) && keySeparator) {
-          path = [lng, ns, ...key.split(keySeparator)];
-        } else {
-          path.push(key);
-        }
-      }
-      const result = getPath(this.data, path);
-      if (result != null || !ignoreJSONStructure || !isString(key)) return result;
-      return deepFind(this.data?.[lng]?.[ns], key, keySeparator);
-    }
-    addResource(lng, ns, key, value, options = {
-      silent: false
-    }) {
-      assertSeparateArguments('addResource', lng, ns, key);
-      const keySeparator = options.keySeparator !== undefined ? options.keySeparator : this.options.keySeparator;
-      let path = [lng, ns];
-      if (key) path = path.concat(keySeparator ? key.split(keySeparator) : key);
-      this.addNamespaces(ns);
-      setPath(this.data, path, value);
-      if (!options.silent) this.emit('added', lng, ns, key, value);
-    }
-    addResources(lng, ns, resources, options = {
-      silent: false
-    }) {
-      assertSeparateArguments('addResources', lng, ns);
-      Object.keys(resources || {}).forEach(m => {
-        if (m === '__proto__' || m === 'constructor') return;
-        this.addResource(lng, ns, m, resources[m], {
-          silent: true
-        });
-      });
-      if (!options.silent) this.emit('added', lng, ns, resources);
-    }
-    addResourceBundle(lng, ns, resources, deep, overwrite, options = {
-      silent: false,
-      skipCopy: false
-    }) {
-      assertSeparateArguments('addResourceBundle', lng, ns);
-      const path = [lng, ns];
-      this.addNamespaces(ns);
-      let pack = getPath(this.data, path) || {};
-      if (!options.skipCopy) resources = JSON.parse(JSON.stringify(resources));
-      if (deep) {
-        deepExtend(pack, resources, overwrite);
-      } else {
-        pack = {
-          ...pack,
-          ...resources
-        };
-      }
-      setPath(this.data, path, pack);
-      if (!options.silent) this.emit('added', lng, ns, resources);
-    }
-    removeResourceBundle(lng, ns) {
-      if (this.hasResourceBundle(lng, ns)) {
-        delete this.data[lng][ns];
-      }
-      this.removeNamespaces(ns);
-      this.emit('removed', lng, ns);
-    }
-    hasResourceBundle(lng, ns) {
-      return this.getResource(lng, ns) !== undefined;
-    }
-    getResourceBundle(lng, ns) {
-      if (!ns) ns = this.options.defaultNS;
-      return this.getResource(lng, ns);
-    }
-    getDataByLanguage(lng) {
-      return this.data[lng];
-    }
-    hasLanguageSomeTranslations(lng) {
-      const data = this.getDataByLanguage(lng);
-      const n = data && Object.keys(data) || [];
-      return !!n.find(v => {
-        const bundle = data[v];
-        if (nonEmptyBundles.has(bundle)) return true;
-        if (!bundle || Object.keys(bundle).length === 0) return false;
-        if (typeof bundle === 'object') nonEmptyBundles.add(bundle);
-        return true;
-      });
-    }
-    toJSON() {
-      return this.data;
-    }
-  }
-
-  const PATH_KEY = Symbol('i18next/PATH_KEY');
-  function createProxy() {
-    const state = [];
-    const handler = Object.create(null);
-    let proxy;
-    handler.get = (target, key) => {
-      proxy?.revoke?.();
-      if (key === PATH_KEY) return state;
-      state.push(key);
-      proxy = Proxy.revocable(target, handler);
-      return proxy.proxy;
-    };
-    return Proxy.revocable(Object.create(null), handler).proxy;
-  }
-  function keysFromSelector(selector, opts) {
-    const {
-      [PATH_KEY]: path
-    } = selector(createProxy());
-    const keySeparator = opts?.keySeparator || '.';
-    const nsSeparator = opts?.nsSeparator ?? ':';
-    const strict = opts?.enableSelector === 'strict';
-    if (path.length > 1 && nsSeparator) {
-      const ns = opts?.ns;
-      const nsList = strict ? Array.isArray(ns) ? ns : ns ? [ns] : null : Array.isArray(ns) ? ns : null;
-      if (nsList) {
-        const candidates = strict ? nsList : nsList.length > 1 ? nsList.slice(1) : [];
-        if (candidates.includes(path[0])) {
-          return `${path[0]}${nsSeparator}${path.slice(1).join(keySeparator)}`;
-        }
-      }
-    }
-    return path.join(keySeparator);
-  }
-
-  const isZeroCount = count => count === 0 || typeof count === 'bigint' && !count;
-  const CHILD = {};
-  const shouldHandleAsObject = res => !isString(res) && typeof res !== 'boolean' && typeof res !== 'number';
-  class Translator extends EventEmitter {
-    constructor(services, options = {}) {
-      super();
-      copy(['resourceStore', 'languageUtils', 'pluralResolver', 'interpolator', 'backendConnector', 'i18nFormat', 'utils', 'postProcessors'], services, this);
-      this.options = options;
-      if (this.options.keySeparator === undefined) {
-        this.options.keySeparator = '.';
-      }
-      this.logger = (services.logger || baseLogger).create('translator');
-      this.checkedLoadedFor = {};
-    }
-    changeLanguage(lng) {
-      if (lng) this.language = lng;
-    }
-    exists(key, o = {
-      interpolation: {}
-    }) {
-      const opt = {
-        ...o
-      };
-      if (key == null) return false;
-      const resolved = this.resolve(key, opt);
-      if (resolved?.res === undefined) return false;
-      const isObject = shouldHandleAsObject(resolved.res);
-      if (opt.returnObjects === false && isObject) {
-        return false;
-      }
-      return true;
-    }
-    extractFromKey(key, opt) {
-      let nsSeparator = opt.nsSeparator !== undefined ? opt.nsSeparator : this.options.nsSeparator;
-      if (nsSeparator === undefined) nsSeparator = ':';
-      const keySeparator = opt.keySeparator !== undefined ? opt.keySeparator : this.options.keySeparator;
-      let namespaces = opt.ns || this.options.defaultNS || [];
-      const wouldCheckForNsInKey = nsSeparator && key.includes(nsSeparator);
-      const seemsNaturalLanguage = wouldCheckForNsInKey && !this.options.userDefinedKeySeparator && !opt.keySeparator && !this.options.userDefinedNsSeparator && !opt.nsSeparator && !looksLikeObjectPath(key, nsSeparator, keySeparator);
-      if (wouldCheckForNsInKey && !seemsNaturalLanguage) {
-        const m = key.match(this.interpolator.nestingRegexp);
-        if (m && m.length > 0) {
-          return {
-            key,
-            namespaces: isString(namespaces) ? [namespaces] : namespaces
-          };
-        }
-        const parts = key.split(nsSeparator);
-        if (nsSeparator !== keySeparator || nsSeparator === keySeparator && this.options.ns.includes(parts[0])) namespaces = parts.shift();
-        key = parts.join(keySeparator === false ? nsSeparator : keySeparator);
-      }
-      return {
-        key,
-        namespaces: isString(namespaces) ? [namespaces] : namespaces
-      };
-    }
-    translate(keys, o, lastKey, isChild) {
-      let opt = typeof o === 'object' ? {
-        ...o
-      } : o;
-      if (typeof opt !== 'object' && this.options.overloadTranslationOptionHandler) {
-        opt = this.options.overloadTranslationOptionHandler(arguments);
-      }
-      if (typeof opt === 'object') opt = {
-        ...opt
-      };
-      if (!opt) opt = {};
-      if (keys == null) return '';
-      if (typeof keys === 'function') keys = keysFromSelector(keys, {
-        ...this.options,
-        ...opt
-      });
-      if (!Array.isArray(keys)) keys = [String(keys)];
-      keys = keys.map(k => typeof k === 'function' ? keysFromSelector(k, {
-        ...this.options,
-        ...opt
-      }) : String(k));
-      const returnDetails = opt.returnDetails !== undefined ? opt.returnDetails : this.options.returnDetails;
-      const keySeparator = opt.keySeparator !== undefined ? opt.keySeparator : this.options.keySeparator;
-      const lookupOpt = isChild === CHILD ? {
-        ...opt,
-        nsSeparator: false
-      } : opt;
-      const {
-        key,
-        namespaces
-      } = this.extractFromKey(keys[keys.length - 1], lookupOpt);
-      const namespace = namespaces[namespaces.length - 1];
-      let nsSeparator = opt.nsSeparator !== undefined ? opt.nsSeparator : this.options.nsSeparator;
-      if (nsSeparator === undefined) nsSeparator = ':';
-      const lng = opt.lng || this.language;
-      const appendNamespaceToCIMode = opt.appendNamespaceToCIMode || this.options.appendNamespaceToCIMode;
-      if (lng?.toLowerCase() === 'cimode') {
-        if (appendNamespaceToCIMode) {
-          if (returnDetails) {
-            return {
-              res: `${namespace}${nsSeparator}${key}`,
-              usedKey: key,
-              exactUsedKey: key,
-              usedLng: lng,
-              usedNS: namespace,
-              usedParams: this.getUsedParamsDetails(opt)
-            };
-          }
-          return `${namespace}${nsSeparator}${key}`;
-        }
-        if (returnDetails) {
-          return {
-            res: key,
-            usedKey: key,
-            exactUsedKey: key,
-            usedLng: lng,
-            usedNS: namespace,
-            usedParams: this.getUsedParamsDetails(opt)
-          };
-        }
-        return key;
-      }
-      const resolved = this.resolve(keys, lookupOpt);
-      let res = resolved?.res;
-      const resUsedKey = resolved?.usedKey || key;
-      const resExactUsedKey = resolved?.exactUsedKey || key;
-      const noObject = ['[object Number]', '[object Function]', '[object RegExp]'];
-      const joinArrays = opt.joinArrays !== undefined ? opt.joinArrays : this.options.joinArrays;
-      const handleAsObjectInI18nFormat = !this.i18nFormat || this.i18nFormat.handleAsObject;
-      const needsPluralHandling = opt.count !== undefined && !isString(opt.count);
-      const hasDefaultValue = Translator.hasDefaultValue(opt);
-      const defaultValueSuffix = needsPluralHandling ? this.pluralResolver.getSuffix(lng, opt.count, opt) : '';
-      const defaultValueSuffixOrdinalFallback = opt.ordinal && needsPluralHandling ? this.pluralResolver.getSuffix(lng, opt.count, {
-        ordinal: false
-      }) : '';
-      const needsZeroSuffixLookup = needsPluralHandling && !opt.ordinal && isZeroCount(opt.count);
-      const sep = this.options.pluralSeparator;
-      const otherDefaultValue = opt.defaultValue ?? (needsPluralHandling ? opt[`defaultValue${opt.ordinal ? `${sep}ordinal${sep}` : sep}other`] : undefined);
-      const countDefaultValue = opt[`defaultValue${defaultValueSuffix}`] ?? opt[`defaultValue${defaultValueSuffixOrdinalFallback}`] ?? otherDefaultValue;
-      const defaultValue = (needsZeroSuffixLookup ? opt[`defaultValue${sep}zero`] : undefined) ?? countDefaultValue;
-      let resForObjHndl = res;
-      if (handleAsObjectInI18nFormat && !res && hasDefaultValue) {
-        resForObjHndl = defaultValue;
-      }
-      const handleAsObject = shouldHandleAsObject(resForObjHndl);
-      const resType = Object.prototype.toString.apply(resForObjHndl);
-      const isObjectHit = handleAsObjectInI18nFormat && resForObjHndl && handleAsObject && !noObject.includes(resType) && !(isString(joinArrays) && Array.isArray(resForObjHndl));
-      const objectNotReturned = isObjectHit && !opt.returnObjects && !this.options.returnObjects;
-      if (objectNotReturned && this.options.returnedObjectHandler) {
-        const r = this.options.returnedObjectHandler(resUsedKey, resForObjHndl, {
-          ...opt,
-          ns: namespaces
-        });
-        if (returnDetails) {
-          resolved.res = r;
-          resolved.usedParams = this.getUsedParamsDetails(opt);
-          return resolved;
-        }
-        return r;
-      }
-      if (objectNotReturned) {
-        this.logger.warn('accessing an object - but returnObjects options is not enabled!');
-      }
-      if (isObjectHit && !objectNotReturned) {
-        if (keySeparator) {
-          const resTypeIsArray = Array.isArray(resForObjHndl);
-          const copy = resTypeIsArray ? [] : {};
-          const newKeyToUse = resTypeIsArray ? resExactUsedKey : resUsedKey;
-          for (const m in resForObjHndl) {
-            if (Object.prototype.hasOwnProperty.call(resForObjHndl, m)) {
-              const deepKey = `${newKeyToUse}${keySeparator}${m}`;
-              const childOpt = {
-                ...opt,
-                joinArrays: false,
-                ns: namespaces
-              };
-              if (hasDefaultValue && !res) {
-                childOpt.defaultValue = shouldHandleAsObject(defaultValue) ? defaultValue[m] : undefined;
-              }
-              copy[m] = this.translate(deepKey, childOpt, undefined, CHILD);
-              if (copy[m] === deepKey) copy[m] = resForObjHndl[m];
-            }
-          }
-          res = copy;
-        }
-      } else if (handleAsObjectInI18nFormat && isString(joinArrays) && Array.isArray(res)) {
-        res = res.join(joinArrays);
-        if (res) res = this.extendTranslation(res, keys, opt, resolved, lastKey);
-      } else {
-        let usedDefault = false;
-        let usedKey = false;
-        if (objectNotReturned) res = undefined;
-        if (!this.isValidLookup(res) && hasDefaultValue && !(objectNotReturned && shouldHandleAsObject(defaultValue))) {
-          usedDefault = true;
-          res = defaultValue;
-        }
-        if (!this.isValidLookup(res) && !(usedDefault && res === '')) {
-          usedKey = true;
-          res = key;
-        }
-        const missingKeyNoValueFallbackToKey = opt.missingKeyNoValueFallbackToKey || this.options.missingKeyNoValueFallbackToKey;
-        const resForMissing = missingKeyNoValueFallbackToKey && usedKey ? undefined : res;
-        const updateMissing = hasDefaultValue && defaultValue !== res && this.options.updateMissing;
-        if (!objectNotReturned && (usedKey || usedDefault || updateMissing)) {
-          this.logger.log(updateMissing ? 'updateKey' : 'missingKey', lng, namespace, needsPluralHandling && !updateMissing ? `${key}${this.pluralResolver.getSuffix(lng, opt.count, opt)}` : key, updateMissing ? defaultValue : res);
-          if (keySeparator && this.logger.debug) {
-            const fk = this.resolve(key, {
-              ...lookupOpt,
-              keySeparator: false
-            });
-            if (fk && fk.res) this.logger.warn('Seems the loaded translations were in flat JSON format instead of nested. Either set keySeparator: false on init or make sure your translations are published in nested format.');
-          }
-          let lngs = [];
-          const fallbackLngs = this.languageUtils.getFallbackCodes(this.options.fallbackLng, opt.lng || this.language);
-          if (this.options.saveMissingTo === 'fallback' && fallbackLngs && fallbackLngs[0]) {
-            for (let i = 0; i < fallbackLngs.length; i++) {
-              lngs.push(fallbackLngs[i]);
-            }
-          } else if (this.options.saveMissingTo === 'all') {
-            lngs = this.languageUtils.toResolveHierarchy(opt.lng || this.language);
-          } else {
-            lngs.push(opt.lng || this.language);
-          }
-          const send = (l, k, specificDefaultValue) => {
-            const defaultForMissing = hasDefaultValue && specificDefaultValue !== res ? specificDefaultValue : resForMissing;
-            if (this.options.missingKeyHandler) {
-              this.options.missingKeyHandler(l, namespace, k, defaultForMissing, updateMissing, opt);
-            } else if (this.backendConnector?.saveMissing) {
-              this.backendConnector.saveMissing(l, namespace, k, defaultForMissing, updateMissing, opt, undefined, this.utils?.hasLoadedNamespace);
-            }
-            this.emit('missingKey', l, namespace, k, res);
-          };
-          if (this.options.saveMissing) {
-            if (this.options.saveMissingPlurals && needsPluralHandling) {
-              lngs.forEach(language => {
-                const suffixes = this.pluralResolver.getSuffixes(language, opt);
-                const zeroDefaultValue = opt[`defaultValue${sep}zero`];
-                if (needsZeroSuffixLookup && zeroDefaultValue !== undefined && zeroDefaultValue !== null && !suffixes.includes(`${sep}zero`)) {
-                  suffixes.push(`${sep}zero`);
-                }
-                suffixes.forEach(suffix => {
-                  send([language], key + suffix, opt[`defaultValue${suffix}`] ?? (suffix === defaultValueSuffix ? countDefaultValue : otherDefaultValue) ?? defaultValue);
-                });
-              });
-            } else {
-              send(lngs, key, defaultValue);
-            }
-          }
-        }
-        res = this.extendTranslation(res, keys, opt, resolved, lastKey);
-        if (usedKey && res === key && this.options.appendNamespaceToMissingKey) {
-          res = `${namespace}${nsSeparator}${key}`;
-        }
-        if ((usedKey || usedDefault) && this.options.parseMissingKeyHandler) {
-          res = this.options.parseMissingKeyHandler(this.options.appendNamespaceToMissingKey ? `${namespace}${nsSeparator}${key}` : key, usedDefault ? res : undefined, opt);
-        }
-      }
-      if (returnDetails) {
-        resolved.res = res;
-        resolved.usedParams = this.getUsedParamsDetails(opt);
-        return resolved;
-      }
-      return res;
-    }
-    extendTranslation(res, key, opt, resolved, lastKey) {
-      if (this.i18nFormat?.parse) {
-        res = this.i18nFormat.parse(res, {
-          ...this.options.interpolation.defaultVariables,
-          ...opt
-        }, opt.lng || this.language || resolved.usedLng, resolved.usedNS, resolved.usedKey, {
-          resolved
-        });
-      } else if (!opt.skipInterpolation) {
-        const previous = opt.interpolation ? {
-          ...this.interpolator
-        } : undefined;
-        try {
-          if (previous) this.interpolator.init({
-            ...opt,
-            ...{
-              interpolation: {
-                ...this.options.interpolation,
-                ...opt.interpolation
-              }
-            }
-          });
-          const skipOnVariables = isString(res) && (opt?.interpolation?.skipOnVariables !== undefined ? opt.interpolation.skipOnVariables : this.options.interpolation.skipOnVariables);
-          let nestBef;
-          if (skipOnVariables) {
-            const nb = res.includes(this.interpolator.nestingPrefixText) ? res.match(this.interpolator.nestingRegexp) : null;
-            nestBef = nb && nb.length;
-          }
-          let data = opt.replace && !isString(opt.replace) ? opt.replace : opt;
-          if (this.options.interpolation.defaultVariables) data = {
-            ...this.options.interpolation.defaultVariables,
-            ...data
-          };
-          res = this.interpolator.interpolate(res, data, opt.lng || this.language || resolved.usedLng, opt);
-          if (skipOnVariables) {
-            const na = res.includes(this.interpolator.nestingPrefixText) ? res.match(this.interpolator.nestingRegexp) : null;
-            const nestAft = na && na.length;
-            if (nestBef < nestAft) opt.nest = false;
-          }
-          if (!opt.lng && resolved && resolved.res) opt.lng = this.language || resolved.usedLng;
-          if (opt.nest !== false) res = this.interpolator.nest(res, (...args) => {
-            if (lastKey?.[0] === args[0] && !opt.context) {
-              this.logger.warn(`It seems you are nesting recursively key: ${args[0]} in key: ${key[0]}`);
-              return null;
-            }
-            return this.translate(...args, key);
-          }, opt);
-        } finally {
-          if (previous) Object.assign(this.interpolator, previous);
-        }
-      }
-      const postProcess = opt.postProcess || this.options.postProcess;
-      const postProcessorNames = isString(postProcess) ? [postProcess] : postProcess;
-      if (res != null && postProcessorNames?.length && opt.applyPostProcessor !== false) {
-        const ppOptions = this.options?.postProcessPassResolved ? {
-          i18nResolved: {
-            ...resolved,
-            usedParams: this.getUsedParamsDetails(opt)
-          },
-          ...opt
-        } : opt;
-        postProcessorNames.forEach(name => {
-          const processor = this.postProcessors?.[name];
-          if (!processor) {
-            this.logger.once(`postProcess:${name}`, 'warn', `postProcess: '${name}' is not registered on this i18next instance; call use() with it on this instance`);
-            return;
-          }
-          res = processor.process(res, key, ppOptions, this) ?? res;
-        });
-      }
-      return res;
-    }
-    resolve(keys, opt = {}) {
-      let found;
-      let usedKey;
-      let exactUsedKey;
-      let usedLng;
-      let usedNS;
-      if (isString(keys)) keys = [keys];
-      if (Array.isArray(keys)) keys = keys.map(k => typeof k === 'function' ? keysFromSelector(k, {
-        ...this.options,
-        ...opt
-      }) : k);
-      keys.forEach(k => {
-        if (this.isValidLookup(found)) return;
-        const extracted = this.extractFromKey(k, opt);
-        const key = extracted.key;
-        usedKey = key;
-        let namespaces = extracted.namespaces;
-        if (this.options.fallbackNS) namespaces = namespaces.concat(this.options.fallbackNS);
-        const needsPluralHandling = opt.count !== undefined && !isString(opt.count);
-        const needsZeroSuffixLookup = needsPluralHandling && !opt.ordinal && isZeroCount(opt.count);
-        const needsContextHandling = opt.context !== undefined && (isString(opt.context) || typeof opt.context === 'number') && opt.context !== '';
-        const codes = opt.lngs ? opt.lngs : this.languageUtils.toResolveHierarchy(opt.lng || this.language, opt.fallbackLng);
-        namespaces.forEach(ns => {
-          if (this.isValidLookup(found)) return;
-          usedNS = ns;
-          if (!this.checkedLoadedFor[`${codes[0]}-${ns}`] && this.utils?.hasLoadedNamespace && !this.utils?.hasLoadedNamespace(usedNS)) {
-            this.checkedLoadedFor[`${codes[0]}-${ns}`] = true;
-            this.logger.warn(`key "${usedKey}" for languages "${codes.join(', ')}" won't get resolved as namespace "${usedNS}" was not yet loaded`, 'This means something IS WRONG in your setup. You access the t function before i18next.init / i18next.loadNamespace / i18next.changeLanguage was done. Wait for the callback or Promise to resolve before accessing it!!!');
-          }
-          codes.forEach(code => {
-            if (this.isValidLookup(found)) return;
-            usedLng = code;
-            const finalKeys = [key];
-            if (this.i18nFormat?.addLookupKeys) {
-              this.i18nFormat.addLookupKeys(finalKeys, key, code, ns, opt);
-            } else {
-              let pluralSuffix;
-              if (needsPluralHandling) pluralSuffix = this.pluralResolver.getSuffix(code, opt.count, opt);
-              const zeroSuffix = `${this.options.pluralSeparator}zero`;
-              const ordinalPrefix = `${this.options.pluralSeparator}ordinal${this.options.pluralSeparator}`;
-              if (needsPluralHandling) {
-                if (opt.ordinal && pluralSuffix.startsWith(ordinalPrefix)) {
-                  finalKeys.push(key + pluralSuffix.replace(ordinalPrefix, this.options.pluralSeparator));
-                }
-                finalKeys.push(key + pluralSuffix);
-                if (needsZeroSuffixLookup) {
-                  finalKeys.push(key + zeroSuffix);
-                }
-              }
-              if (needsContextHandling) {
-                const contextKey = `${key}${this.options.contextSeparator || '_'}${opt.context}`;
-                finalKeys.push(contextKey);
-                if (needsPluralHandling) {
-                  if (opt.ordinal && pluralSuffix.startsWith(ordinalPrefix)) {
-                    finalKeys.push(contextKey + pluralSuffix.replace(ordinalPrefix, this.options.pluralSeparator));
-                  }
-                  finalKeys.push(contextKey + pluralSuffix);
-                  if (needsZeroSuffixLookup) {
-                    finalKeys.push(contextKey + zeroSuffix);
-                  }
-                }
-              }
-              if (needsPluralHandling) {
-                const otherSuffix = `${opt.ordinal ? ordinalPrefix : this.options.pluralSeparator}other`;
-                if (pluralSuffix !== otherSuffix) {
-                  if (needsContextHandling) {
-                    finalKeys.unshift(`${key}${this.options.contextSeparator || '_'}${opt.context}${otherSuffix}`);
-                  }
-                  finalKeys.unshift(key + otherSuffix);
-                }
-              }
-            }
-            let possibleKey;
-            while (possibleKey = finalKeys.pop()) {
-              if (!this.isValidLookup(found)) {
-                exactUsedKey = possibleKey;
-                found = this.getResource(code, ns, possibleKey, opt);
-              }
-            }
-          });
-        });
-      });
-      return {
-        res: found,
-        usedKey,
-        exactUsedKey,
-        usedLng,
-        usedNS
-      };
-    }
-    isValidLookup(res) {
-      return res !== undefined && !(!this.options.returnNull && res === null) && !(!this.options.returnEmptyString && res === '');
-    }
-    getResource(code, ns, key, options = {}) {
-      if (this.i18nFormat?.getResource) return this.i18nFormat.getResource(code, ns, key, options);
-      return this.resourceStore.getResource(code, ns, key, options);
-    }
-    getUsedParamsDetails(options = {}) {
-      const optionsKeys = ['defaultValue', 'ordinal', 'context', 'replace', 'lng', 'lngs', 'fallbackLng', 'ns', 'keySeparator', 'nsSeparator', 'returnObjects', 'returnDetails', 'joinArrays', 'postProcess', 'interpolation'];
-      const useOptionsReplaceForData = options.replace && !isString(options.replace);
-      let data = useOptionsReplaceForData ? options.replace : options;
-      if (useOptionsReplaceForData && typeof options.count !== 'undefined') {
-        data = {
-          ...data,
-          count: options.count
-        };
-      }
-      if (this.options.interpolation.defaultVariables) {
-        data = {
-          ...this.options.interpolation.defaultVariables,
-          ...data
-        };
-      }
-      if (!useOptionsReplaceForData) {
-        data = {
-          ...data
-        };
-        for (const key of optionsKeys) {
-          delete data[key];
-        }
-      }
-      return data;
-    }
-    static hasDefaultValue(options) {
-      const prefix = 'defaultValue';
-      for (const option in options) {
-        if (Object.prototype.hasOwnProperty.call(options, option) && option.startsWith(prefix) && undefined !== options[option]) {
-          return true;
-        }
-      }
-      return false;
-    }
-  }
-
-  class LanguageUtil {
-    constructor(options, logger = baseLogger) {
-      this.options = options;
-      this.supportedLngs = this.options.supportedLngs || false;
-      this.logger = logger.create('languageUtils');
-      this.resolveHierarchyCache = {};
-      this.formattedCodes = new Map();
-    }
-    clearCache() {
-      this.resolveHierarchyCache = {};
-      this.formattedCodes.clear();
-    }
-    getScriptPartFromCode(code) {
-      code = getCleanedCode(code);
-      if (!code || !code.includes('-')) return null;
-      const p = code.split('-');
-      if (p.length === 2) return null;
-      p.pop();
-      if (p[p.length - 1].toLowerCase() === 'x') return null;
-      return this.formatLanguageCode(p.join('-'));
-    }
-    getLanguagePartFromCode(code) {
-      code = getCleanedCode(code);
-      if (!code) return code;
-      if (!code.includes('-')) return this.formatLanguageCode(code);
-      const p = code.split('-');
-      return this.formatLanguageCode(p[0]);
-    }
-    formatLanguageCode(code) {
-      if (!isString(code)) return code;
-      let formatted = this.formattedCodes.get(code);
-      if (formatted !== undefined) return formatted;
-      formatted = this.formatUncached(code);
-      if (this.formattedCodes.size >= 1000) this.formattedCodes.clear();
-      this.formattedCodes.set(code, formatted);
-      return formatted;
-    }
-    formatUncached(code) {
-      const hasSubtags = code.includes('-');
-      if (hasSubtags || this.options.cleanCode !== false) {
-        let canonical;
-        try {
-          canonical = Intl.getCanonicalLocales(code)[0];
-        } catch (e) {}
-        if (canonical && (hasSubtags || canonical.toLowerCase() === code.toLowerCase())) {
-          return this.options.lowerCaseLng ? canonical.toLowerCase() : canonical;
-        }
-        if (canonical) return code.toLowerCase();
-      }
-      return this.options.lowerCaseLng || this.options.cleanCode && !hasSubtags ? code.toLowerCase() : code;
-    }
-    isSupportedCode(code) {
-      if (this.options.load === 'languageOnly' || this.options.nonExplicitSupportedLngs) {
-        code = this.getLanguagePartFromCode(code);
-      }
-      if (!this.supportedLngs || !this.supportedLngs.length) return true;
-      if (!Array.isArray(this.supportedLngs)) return this.supportedLngs.includes(code);
-      const formatted = this.formatLanguageCode(code);
-      return this.supportedLngs.some(supportedLng => this.formatLanguageCode(supportedLng) === formatted);
-    }
-    getBestMatchFromCodes(codes) {
-      if (!codes) return null;
-      let found;
-      codes.forEach(code => {
-        if (found) return;
-        const cleanedLng = this.formatLanguageCode(code);
-        if (!this.options.supportedLngs || this.isSupportedCode(cleanedLng)) found = cleanedLng;
-      });
-      if (!found && this.options.supportedLngs) {
-        codes.forEach(code => {
-          if (found) return;
-          const lngScOnly = this.getScriptPartFromCode(code);
-          if (this.isSupportedCode(lngScOnly)) return found = lngScOnly;
-          const lngOnly = this.getLanguagePartFromCode(code);
-          if (this.isSupportedCode(lngOnly)) return found = lngOnly;
-          found = this.options.supportedLngs.map(supportedLng => this.formatLanguageCode(supportedLng)).find(supportedLng => {
-            if (supportedLng === lngOnly) return true;
-            if (!supportedLng.includes('-') && !lngOnly.includes('-')) return false;
-            if (supportedLng.includes('-') && !lngOnly.includes('-') && supportedLng.slice(0, supportedLng.indexOf('-')) === lngOnly) return true;
-            return false;
-          });
-        });
-      }
-      if (!found) found = this.getFallbackCodes(this.options.fallbackLng)[0];
-      return found;
-    }
-    getFallbackCodes(fallbacks, code) {
-      if (!fallbacks) return [];
-      if (typeof fallbacks === 'function') fallbacks = fallbacks(code);
-      if (isString(fallbacks)) fallbacks = [fallbacks];
-      if (Array.isArray(fallbacks)) return fallbacks;
-      const getOwnFallback = key => Object.prototype.hasOwnProperty.call(fallbacks, key) ? fallbacks[key] : undefined;
-      if (!code) return getOwnFallback('default') || [];
-      let found = getOwnFallback(code);
-      if (!found) found = getOwnFallback(this.getScriptPartFromCode(code));
-      if (!found) found = getOwnFallback(this.formatLanguageCode(code));
-      if (!found) found = getOwnFallback(this.getLanguagePartFromCode(code));
-      if (!found) found = getOwnFallback('default');
-      return found || [];
-    }
-    toResolveHierarchy(code, fallbackCode) {
-      const fallbackLng = this.options.fallbackLng;
-      const fallbackLngKey = Array.isArray(fallbackLng) ? fallbackLng.join('|') : fallbackLng;
-      if (fallbackLngKey !== this._cachedFallbackLng) {
-        this.resolveHierarchyCache = {};
-        this._cachedFallbackLng = fallbackLngKey;
-      }
-      const hasCacheableFallback = fallbackCode === undefined || fallbackCode === false || isString(fallbackCode);
-      const usesUncacheableOptionsFallback = fallbackCode === undefined && typeof this.options.fallbackLng === 'function';
-      const cacheable = isString(code) && hasCacheableFallback && !usesUncacheableOptionsFallback;
-      let cacheKey = null;
-      if (cacheable) {
-        let fallbackCacheKey;
-        if (fallbackCode === undefined) fallbackCacheKey = 'undefined';else if (fallbackCode === false) fallbackCacheKey = 'boolean:false';else fallbackCacheKey = `string:${fallbackCode}`;
-        cacheKey = `${code.length}:${code}|${fallbackCacheKey}`;
-      }
-      if (cacheKey !== null) {
-        const cached = this.resolveHierarchyCache[cacheKey];
-        if (cached !== undefined) return cached.slice();
-      }
-      const fallbackCodes = this.getFallbackCodes((fallbackCode === false ? [] : fallbackCode) || this.options.fallbackLng || [], code);
-      const codes = [];
-      const addCode = c => {
-        if (!c) return;
-        if (this.isSupportedCode(c)) {
-          codes.push(c);
-        } else {
-          this.logger.warn(`rejecting language code not found in supportedLngs: ${c}`);
-        }
-      };
-      if (isString(code) && (code.includes('-') || code.includes('_'))) {
-        if (this.options.load !== 'languageOnly') addCode(this.formatLanguageCode(code));
-        if (this.options.load !== 'languageOnly' && this.options.load !== 'currentOnly') addCode(this.getScriptPartFromCode(code));
-        if (this.options.load !== 'currentOnly') addCode(this.getLanguagePartFromCode(code));
-      } else if (isString(code)) {
-        addCode(this.formatLanguageCode(code));
-      }
-      fallbackCodes.forEach(fc => {
-        const formattedFc = this.formatLanguageCode(fc);
-        if (!codes.includes(formattedFc)) addCode(formattedFc);
-      });
-      if (cacheKey !== null) {
-        if (Object.keys(this.resolveHierarchyCache).length >= 1000) this.resolveHierarchyCache = {};
-        this.resolveHierarchyCache[cacheKey] = codes;
-        return codes.slice();
-      }
-      return codes;
-    }
-  }
-
-  const suffixesOrder = {
-    zero: 0,
-    one: 1,
-    two: 2,
-    few: 3,
-    many: 4,
-    other: 5
-  };
-  const dummyRule = {
-    select: count => count === 1 ? 'one' : 'other',
-    resolvedOptions: () => ({
-      pluralCategories: ['one', 'other']
-    })
-  };
-  class PluralResolver {
-    constructor(languageUtils, options = {}, logger = baseLogger) {
-      this.languageUtils = languageUtils;
-      this.options = options;
-      this.logger = logger.create('pluralResolver');
-      this.pluralRulesCache = {};
-    }
-    clearCache() {
-      this.pluralRulesCache = {};
-    }
-    getRule(code, options = {}) {
-      const cleanedCode = getCleanedCode(code === 'dev' ? 'en' : code);
-      const type = options.ordinal ? 'ordinal' : 'cardinal';
-      const cacheKey = JSON.stringify({
-        cleanedCode,
-        type
-      });
-      if (cacheKey in this.pluralRulesCache) {
-        return this.pluralRulesCache[cacheKey];
-      }
-      let rule;
-      try {
-        rule = new Intl.PluralRules(cleanedCode, {
-          type
-        });
-      } catch (err) {
-        if (typeof Intl === 'undefined') {
-          this.logger.error('No Intl support, please use an Intl polyfill!');
-          return dummyRule;
-        }
-        if (!code.match(/-|_/)) return dummyRule;
-        const lngPart = this.languageUtils.getLanguagePartFromCode(code);
-        rule = this.getRule(lngPart, options);
-      }
-      if (Object.keys(this.pluralRulesCache).length >= 1000) this.pluralRulesCache = {};
-      this.pluralRulesCache[cacheKey] = rule;
-      return rule;
-    }
-    needsPlural(code, options = {}) {
-      let rule = this.getRule(code, options);
-      if (!rule) rule = this.getRule('dev', options);
-      return rule?.resolvedOptions().pluralCategories.length > 1;
-    }
-    getPluralFormsOfKey(code, key, options = {}) {
-      return this.getSuffixes(code, options).map(suffix => `${key}${suffix}`);
-    }
-    getSuffixes(code, options = {}) {
-      let rule = this.getRule(code, options);
-      if (!rule) rule = this.getRule('dev', options);
-      if (!rule) return [];
-      return rule.resolvedOptions().pluralCategories.sort((pluralCategory1, pluralCategory2) => suffixesOrder[pluralCategory1] - suffixesOrder[pluralCategory2]).map(pluralCategory => `${this.options.prepend}${options.ordinal ? `ordinal${this.options.prepend}` : ''}${pluralCategory}`);
-    }
-    getSuffix(code, count, options = {}) {
-      const rule = this.getRule(code, options);
-      if (rule) {
-        const n = typeof count === 'bigint' ? Number(count) : count;
-        return `${this.options.prepend}${options.ordinal ? `ordinal${this.options.prepend}` : ''}${rule.select(n)}`;
-      }
-      this.logger.warn(`no plural rule found for: ${code}`);
-      return this.getSuffix('dev', count, options);
-    }
-  }
-
-  const deepFindWithDefaults = (data, defaultData, key, keySeparator = '.', ignoreJSONStructure = true) => {
-    let path = getPathWithDefaults(data, defaultData, key);
-    if (path == null && ignoreJSONStructure && isString(key)) {
-      path = deepFind(data, key, keySeparator);
-      if (path === undefined) path = deepFind(defaultData, key, keySeparator);
-    }
-    return path;
-  };
-  const escapeNestingOptionsValue = value => makeString(value).replace(/["'\\&<>\u0000-\u001f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-  const countStarts = (value, marks) => {
-    if (isString(value)) {
-      let n = 0;
-      marks.forEach(m => {
-        for (let i = value.indexOf(m); i !== -1; i = value.indexOf(m, i + 1)) n += 1;
-      });
-      return n;
-    }
-    if (value && typeof value === 'object') {
-      return Object.values(value).reduce((n, v) => n + countStarts(v, marks), 0);
-    }
-    return 0;
-  };
-  class Interpolator {
-    constructor(options = {}, logger = baseLogger) {
-      this.logger = logger.create('interpolator');
-      this.options = options;
-      this.format = options?.interpolation?.format || (value => value);
-      this.init(options);
-    }
-    init(options = {}) {
-      if (!options.interpolation) options.interpolation = {
-        escapeValue: true
-      };
-      const {
-        escape: escape$1,
-        escapeValue,
-        useRawValueToEscape,
-        prefix,
-        suffix,
-        formatSeparator,
-        unescapeSuffix,
-        unescapePrefix,
-        nestingPrefix,
-        nestingSuffix,
-        nestingOptionsSeparator,
-        maxReplaces,
-        alwaysFormat
-      } = options.interpolation;
-      this.escape = escape$1 !== undefined ? escape$1 : escape;
-      this.escapeValue = escapeValue !== undefined ? escapeValue : true;
-      this.useRawValueToEscape = useRawValueToEscape !== undefined ? useRawValueToEscape : false;
-      this.prefix = prefix ? regexEscape(prefix) : '{{';
-      this.suffix = suffix ? regexEscape(suffix) : '}}';
-      this.formatSeparator = formatSeparator || ',';
-      this.unescapePrefix = unescapeSuffix ? '' : unescapePrefix ? regexEscape(unescapePrefix) : '-';
-      this.unescapeSuffix = this.unescapePrefix ? '' : unescapeSuffix ? regexEscape(unescapeSuffix) : '';
-      this.prefixText = prefix || '{{';
-      this.nestingPrefixText = nestingPrefix || '$t(';
-      this.nestingPrefix = regexEscape(nestingPrefix || '$t(');
-      this.nestingSuffix = regexEscape(nestingSuffix || ')');
-      this.nestingOptionsSeparator = nestingOptionsSeparator || ',';
-      this.maxReplaces = maxReplaces || 1000;
-      this.alwaysFormat = alwaysFormat !== undefined ? alwaysFormat : false;
-      this.resetRegExp();
-    }
-    reset() {
-      if (this.options) this.init(this.options);
-    }
-    resetRegExp() {
-      const getOrResetRegExp = (existingRegExp, pattern) => {
-        if (existingRegExp?.source === pattern) {
-          existingRegExp.lastIndex = 0;
-          return existingRegExp;
-        }
-        return new RegExp(pattern, 'g');
-      };
-      this.regexp = getOrResetRegExp(this.regexp, `${this.prefix}(?:(.+?)${this.suffix}|.+)`);
-      this.regexpUnescape = getOrResetRegExp(this.regexpUnescape, `${this.prefix}${this.unescapePrefix}(?:(.+?)${this.unescapeSuffix}${this.suffix}|.+)`);
-      this.nestingRegexp = getOrResetRegExp(this.nestingRegexp, `${this.nestingPrefix}((?:[^()"']|"[^"]*"|'[^']*'|\\((?:[^()"']|"[^"]*"|'[^']*')*\\))*?)${this.nestingSuffix}`);
-    }
-    interpolate(str, data, lng, options, escape) {
-      let match;
-      let value;
-      let replaces;
-      const original = str;
-      const defaultData = this.options && this.options.interpolation && this.options.interpolation.defaultVariables || {};
-      const handleFormat = key => {
-        if (!key.includes(this.formatSeparator)) {
-          const path = deepFindWithDefaults(data, defaultData, key, this.options.keySeparator, this.options.ignoreJSONStructure);
-          return this.alwaysFormat ? this.format(path, undefined, lng, {
-            ...options,
-            ...data,
-            interpolationkey: key
-          }) : path;
-        }
-        const p = key.split(this.formatSeparator);
-        const k = p.shift().trim();
-        const f = p.join(this.formatSeparator).trim();
-        return this.format(deepFindWithDefaults(data, defaultData, k, this.options.keySeparator, this.options.ignoreJSONStructure), f, lng, {
-          ...options,
-          ...data,
-          interpolationkey: k
-        });
-      };
-      if (this.logger.debug && typeof str === 'string' && /\$t\([^)]*\{[^}]*\{\{-/.test(str)) {
-        this.logger.warn('nesting options string contains a variable inserted unescaped with {{- }}: ' + 'if its value is attacker-controlled it can inject additional nesting options ' + '(e.g. redirect lng/ns). Use {{var}} there, which is escaped for the options, or ' + 'sanitise untrusted input before passing it to t().');
-      }
-      const missingInterpolationHandler = options?.missingInterpolationHandler || this.options.missingInterpolationHandler;
-      const skipOnVariables = options?.interpolation?.skipOnVariables !== undefined ? options.interpolation.skipOnVariables : this.options.interpolation.skipOnVariables;
-      if (isString(str) && !str.includes(this.prefixText)) return str;
-      this.resetRegExp();
-      if (!escape) {
-        escape = val => this.escapeValue ? this.escape(val) : val;
-        if (isString(str) && str.includes(this.nestingPrefixText)) {
-          const nestingRegexp = new RegExp(this.nestingRegexp);
-          const optionsRegexp = new RegExp(`${regexEscape(this.nestingOptionsSeparator)}[ ]*{`);
-          let out = '';
-          let lastEnd = 0;
-          let nesting;
-          while (nesting = nestingRegexp.exec(str)) {
-            const inner = nesting.index + this.nestingPrefixText.length;
-            const opts = optionsRegexp.exec(nesting[1]);
-            const start = opts ? inner + opts.index + opts[0].length - 1 : -1;
-            const end = inner + nesting[1].lastIndexOf('}') + 1;
-            if (start !== -1 && end > start && !str.startsWith(this.prefixText, start)) {
-              out += this.interpolate(str.slice(lastEnd, start), data, lng, options, escape) + str.slice(start, end);
-              lastEnd = end;
-            }
-          }
-          if (lastEnd) return out + this.interpolate(str.slice(lastEnd), data, lng, options, escape);
-        }
-      }
-      const todos = [{
-        regex: this.regexpUnescape,
-        safeValue: val => val
-      }, {
-        regex: this.regexp,
-        safeValue: escape
-      }];
-      const unescapedValues = [];
-      let shift = 0;
-      todos.forEach(todo => {
-        replaces = 0;
-        todo.regex.lastIndex = 0;
-        while (match = todo.regex.exec(str)) {
-          if (match[1] === undefined) continue;
-          const at = match.index - shift;
-          const written = unescapedValues.find(([start, end]) => at >= start && at < end);
-          if (written) {
-            todo.regex.lastIndex = written[1] + shift;
-            continue;
-          }
-          const matchedVar = match[1].trim();
-          const matchEnd = todo.regex.lastIndex;
-          value = handleFormat(matchedVar);
-          todo.regex.lastIndex = matchEnd;
-          let fromHandler = false;
-          if (value === undefined) {
-            if (typeof missingInterpolationHandler === 'function') {
-              const temp = missingInterpolationHandler(str, match, options);
-              todo.regex.lastIndex = matchEnd;
-              value = isString(temp) ? temp : '';
-              fromHandler = true;
-            } else if (options && Object.prototype.hasOwnProperty.call(options, matchedVar.split(this.formatSeparator)[0].trim())) {
-              value = '';
-            } else if (skipOnVariables) {
-              if (this.logger.debug) {
-                this.logger.once(`${original}\u0000${match[0]}`, 'warn', `missed to pass in variable ${matchedVar} for interpolating ${original}`);
-              }
-              value = match[0];
-              continue;
-            } else {
-              this.logger.warn(`missed to pass in variable ${matchedVar} for interpolating ${str}`);
-              value = '';
-            }
-          } else if (!isString(value) && !this.useRawValueToEscape) {
-            value = makeString(value);
-          }
-          const safeValue = makeString(todo.safeValue(value, fromHandler));
-          str = str.slice(0, match.index) + safeValue + str.slice(match.index + match[0].length);
-          if (skipOnVariables) {
-            if (todo.regex === this.regexpUnescape) {
-              unescapedValues.push([match.index, match.index + safeValue.length]);
-            } else {
-              shift += safeValue.length - match[0].length;
-            }
-            todo.regex.lastIndex = matchEnd + safeValue.length - match[0].length;
-          } else {
-            todo.regex.lastIndex = 0;
-          }
-          replaces++;
-          if (replaces >= this.maxReplaces) {
-            break;
-          }
-        }
-      });
-      return str;
-    }
-    nest(str, fc, options = {}) {
-      let match;
-      let value;
-      let clonedOptions;
-      const handleHasOptions = (key, inheritedOptions) => {
-        const sep = this.nestingOptionsSeparator;
-        if (!key.includes(sep)) return key;
-        const c = key.split(new RegExp(`${regexEscape(sep)}[ ]*{`));
-        const template = `{${c[1]}`;
-        key = c[0];
-        let optionsString;
-        const parse = escape => {
-          optionsString = this.interpolate(template, inheritedOptions, options.lng, options, escape);
-          const matchedSingleQuotes = optionsString.match(/'/g);
-          const matchedDoubleQuotes = optionsString.match(/"/g);
-          if ((matchedSingleQuotes?.length ?? 0) % 2 === 0 && !matchedDoubleQuotes || (matchedDoubleQuotes?.length ?? 0) % 2 !== 0) {
-            optionsString = optionsString.replace(/'/g, '"');
-          }
-          return JSON.parse(optionsString);
-        };
-        try {
-          const parsed = parse(escapeNestingOptionsValue);
-          const verbatim = Object.keys(parsed).filter(k => k.startsWith('defaultValue') || k === 'joinArrays');
-          if (verbatim.length) {
-            const fill = this.escapeValue ? val => escapeNestingOptionsValue(this.escape(val)) : escapeNestingOptionsValue;
-            const escaped = this.escapeValue ? parse(fill) : parsed;
-            const skipOnVariables = options.interpolation?.skipOnVariables ?? this.options.interpolation.skipOnVariables;
-            const marks = [this.prefixText, this.nestingPrefixText];
-            const digit = ['1', '2', '3'].find(d => !marks.some(m => m.includes(d)));
-            const literal = skipOnVariables && verbatim.some(k => countStarts(escaped[k], marks) > 0) && parse((val, fromHandler) => fromHandler ? fill(val) : digit);
-            verbatim.forEach(k => {
-              if (literal && countStarts(escaped[k], marks) > countStarts(literal[k], marks)) {
-                this.logger.warn(`a value in the nesting options of ${key} adds a placeholder or a nesting to ${k}, which is left out`);
-                delete parsed[k];
-              } else {
-                parsed[k] = escaped[k];
-              }
-            });
-          }
-          clonedOptions = inheritedOptions ? {
-            ...inheritedOptions,
-            ...parsed
-          } : parsed;
-        } catch (e) {
-          this.logger.warn(`failed parsing options string in nesting for key ${key}`, e);
-          return `${key}${sep}${optionsString}`;
-        }
-        return key;
-      };
-      if (isString(str) && !str.includes(this.nestingPrefixText)) return str;
-      const nestingRegexp = new RegExp(this.nestingRegexp);
-      let out = '';
-      let lastEnd = 0;
-      while (match = nestingRegexp.exec(str)) {
-        let formatters = [];
-        clonedOptions = {
-          ...options
-        };
-        clonedOptions = clonedOptions.replace && !isString(clonedOptions.replace) ? clonedOptions.replace : clonedOptions;
-        clonedOptions.applyPostProcessor = false;
-        delete clonedOptions.defaultValue;
-        const optionsStart = match[1].indexOf('{');
-        const optionsEnd = match[1].lastIndexOf('}') + 1;
-        const keyEndIndex = optionsStart > -1 && optionsEnd > optionsStart ? optionsEnd : match[1].indexOf(this.formatSeparator);
-        if (keyEndIndex !== -1) {
-          formatters = splitFormats(match[1].slice(keyEndIndex), this.formatSeparator).map(elem => elem.trim()).filter(Boolean);
-          match[1] = match[1].slice(0, keyEndIndex);
-        }
-        value = fc(handleHasOptions.call(this, match[1].trim(), clonedOptions), clonedOptions);
-        if (value && match[0] === str && !isString(value)) return value;
-        if (!isString(value)) value = makeString(value);
-        if (!value) {
-          this.logger.warn(`missed to resolve ${match[1]} for nesting ${str}`);
-          value = '';
-        }
-        if (formatters.length) {
-          value = formatters.reduce((v, f) => this.format(v, f, options.lng, {
-            ...options,
-            interpolationkey: match[1].trim()
-          }), value.trim());
-        }
-        out += str.slice(lastEnd, match.index) + makeString(value);
-        lastEnd = nestingRegexp.lastIndex;
-        this.regexp.lastIndex = 0;
-      }
-      return lastEnd ? out + str.slice(lastEnd) : str;
-    }
-  }
-
-  const parseFormatStr = formatStr => {
-    const trimmed = formatStr.trim();
-    let formatName = trimmed.toLowerCase();
-    const formatOptions = {};
-    const openIdx = trimmed.indexOf('(');
-    if (openIdx > -1) {
-      formatName = trimmed.slice(0, openIdx).toLowerCase().trim();
-      const closeIdx = trimmed.lastIndexOf(')');
-      const optStr = closeIdx > openIdx ? trimmed.slice(openIdx + 1, closeIdx) : trimmed.slice(openIdx + 1);
-      if (formatName === 'currency' && !optStr.includes(':')) {
-        if (!formatOptions.currency) formatOptions.currency = optStr.trim();
-      } else if (formatName === 'relativetime' && !optStr.includes(':')) {
-        if (!formatOptions.range) formatOptions.range = optStr.trim();
-      } else {
-        const opts = optStr.split(';');
-        opts.forEach(opt => {
-          if (opt) {
-            const [key, ...rest] = opt.split(':');
-            const val = rest.join(':').trim().replace(/^'+|'+$/g, '');
-            const trimmedKey = key.trim();
-            if (!formatOptions[trimmedKey]) formatOptions[trimmedKey] = val;
-            if (val === 'false') formatOptions[trimmedKey] = false;
-            if (val === 'true') formatOptions[trimmedKey] = true;
-            if (!isNaN(val) && val.trim() !== '') formatOptions[trimmedKey] = parseFloat(val);
-          }
-        });
-      }
-    }
-    return {
-      formatName,
-      formatOptions
-    };
-  };
-  const cachedFormattersLimit = 1000;
-  const createCachedFormatter = fn => {
-    const cache = new Map();
-    return (v, l, o) => {
-      let optForCache = o;
-      if (o?.interpolationkey && o[o.interpolationkey] !== undefined) {
-        optForCache = {
-          ...o,
-          [o.interpolationkey]: undefined
-        };
-      }
-      let key;
-      try {
-        key = l + JSON.stringify(optForCache);
-      } catch (e) {
-        return fn(getCleanedCode(l), o)(v);
-      }
-      let frm = cache.get(key);
-      if (!frm) {
-        frm = fn(getCleanedCode(l), o);
-        if (cache.size >= cachedFormattersLimit) cache.delete(cache.keys().next().value);
-        cache.set(key, frm);
-      }
-      return frm(v);
-    };
-  };
-  const createNonCachedFormatter = fn => (v, l, o) => fn(getCleanedCode(l), o)(v);
-  class Formatter {
-    constructor(options = {}) {
-      this.logger = baseLogger.create('formatter');
-      this.options = options;
-      this.init(options);
-    }
-    init(services, options = {
-      interpolation: {}
-    }) {
-      if (services?.logger?.create) this.logger = services.logger.create('formatter');
-      this.formatSeparator = options.interpolation.formatSeparator || ',';
-      const cf = options.cacheInBuiltFormats ? createCachedFormatter : createNonCachedFormatter;
-      this.formats = {
-        number: cf((lng, opt) => {
-          const formatter = new Intl.NumberFormat(lng, {
-            ...opt
-          });
-          return val => formatter.format(val);
-        }),
-        currency: cf((lng, opt) => {
-          const formatter = new Intl.NumberFormat(lng, {
-            ...opt,
-            style: 'currency'
-          });
-          return val => formatter.format(val);
-        }),
-        datetime: cf((lng, opt) => {
-          const formatter = new Intl.DateTimeFormat(lng, {
-            ...opt
-          });
-          return val => formatter.format(val);
-        }),
-        relativetime: cf((lng, opt) => {
-          const formatter = new Intl.RelativeTimeFormat(lng, {
-            ...opt
-          });
-          return val => formatter.format(val, opt.range || 'day');
-        }),
-        list: cf((lng, opt) => {
-          const formatter = new Intl.ListFormat(lng, {
-            ...opt
-          });
-          return val => formatter.format(val);
-        })
-      };
-    }
-    add(name, fc) {
-      this.formats[name.toLowerCase().trim()] = fc;
-    }
-    addCached(name, fc) {
-      this.formats[name.toLowerCase().trim()] = createCachedFormatter(fc);
-    }
-    format(value, format, lng, options = {}) {
-      if (!format) return value;
-      if (value == null) return value;
-      const formats = splitFormats(format, this.formatSeparator);
-      const result = formats.reduce((mem, f) => {
-        const {
-          formatName,
-          formatOptions
-        } = parseFormatStr(f);
-        if (this.formats[formatName]) {
-          let formatted = mem;
-          try {
-            const valOptions = options?.formatParams?.[options.interpolationkey] || {};
-            const l = valOptions.locale || valOptions.lng || options.locale || options.lng || lng;
-            formatted = this.formats[formatName](mem, l, {
-              ...formatOptions,
-              ...options,
-              ...valOptions
-            });
-          } catch (error) {
-            this.logger.warn(error);
-          }
-          return formatted;
-        } else {
-          this.logger.warn(`there was no format function for ${formatName}`);
-        }
-        return mem;
-      }, value);
-      return result;
-    }
-  }
-
-  const maxFailedLoads = 1000;
-  const removePending = (q, name) => {
-    if (q.pending[name] !== undefined) {
-      delete q.pending[name];
-      q.pendingCount--;
-    }
-  };
-  class Connector extends EventEmitter {
-    constructor(backend, store, services, options = {}) {
-      super();
-      this.backend = backend;
-      this.store = store;
-      this.services = services;
-      this.languageUtils = services.languageUtils;
-      this.options = options;
-      this.logger = (services.logger || baseLogger).create('backendConnector');
-      this.waitingReads = [];
-      this.maxParallelReads = options.maxParallelReads || 10;
-      this.readingCalls = 0;
-      this.maxRetries = options.maxRetries >= 0 ? options.maxRetries : 5;
-      this.retryTimeout = options.retryTimeout >= 1 ? options.retryTimeout : 350;
-      this.state = {};
-      this.failed = new Set();
-      this.queue = [];
-      this.backend?.init?.(services, options.backend, options);
-      this.callbackApi = callbackApiOf(this.backend);
-      if (this.backend && this.callbackApi === undefined && (this.backend.read || this.backend.create)) {
-        this.logger.deprecate('backend: set callbackApi to declare the calling convention (true: read(language, namespace, callback) and create(languages, namespace, key, fallbackValue, callback, options); false: both return a promise or a value); guessing it from the number of parameters is deprecated');
-      }
-    }
-    queueLoad(languages, namespaces, options, callback) {
-      const toLoad = {};
-      const pending = {};
-      const toLoadLanguages = {};
-      const toLoadNamespaces = {};
-      languages.forEach(lng => {
-        let hasAllNamespaces = true;
-        namespaces.forEach(ns => {
-          const name = `${lng}|${ns}`;
-          if (!options.reload && this.store.hasResourceBundle(lng, ns)) {
-            this.state[name] = 2;
-          } else if (!options.reload && this.state[name] < 0) ; else if (this.state[name] === 1) {
-            if (pending[name] === undefined) pending[name] = true;
-          } else {
-            this.state[name] = 1;
-            hasAllNamespaces = false;
-            if (pending[name] === undefined) pending[name] = true;
-            if (toLoad[name] === undefined) toLoad[name] = true;
-            if (toLoadNamespaces[ns] === undefined) toLoadNamespaces[ns] = true;
-          }
-        });
-        if (!hasAllNamespaces) toLoadLanguages[lng] = true;
-      });
-      if (Object.keys(toLoad).length || Object.keys(pending).length) {
-        this.queue.push({
-          pending,
-          pendingCount: Object.keys(pending).length,
-          loaded: {},
-          errors: [],
-          callback
-        });
-      }
-      return {
-        toLoad: Object.keys(toLoad),
-        pending: Object.keys(pending),
-        toLoadLanguages: Object.keys(toLoadLanguages),
-        toLoadNamespaces: Object.keys(toLoadNamespaces)
-      };
-    }
-    loaded(name, err, data) {
-      const s = name.split('|');
-      const lng = s[0];
-      const ns = s[1];
-      if (err) this.emit('failedLoading', lng, ns, err);
-      if (!err && data) {
-        this.store.addResourceBundle(lng, ns, data, undefined, undefined, {
-          skipCopy: true
-        });
-      }
-      this.state[name] = err ? -1 : 2;
-      if (err && data) this.state[name] = 0;
-      this.failed.delete(name);
-      if (err) {
-        this.failed.add(name);
-        if (this.failed.size > maxFailedLoads) {
-          const oldest = this.failed.values().next().value;
-          this.failed.delete(oldest);
-          if (this.state[oldest] < 1) delete this.state[oldest];
-        }
-      }
-      const loaded = {};
-      const thrown = [];
-      this.queue.forEach(q => {
-        pushPath(q.loaded, [lng], ns);
-        removePending(q, name);
-        if (err) q.errors.push(err);
-        if (q.pendingCount === 0 && !q.done) {
-          Object.keys(q.loaded).forEach(l => {
-            if (!Object.prototype.hasOwnProperty.call(loaded, l)) loaded[l] = {};
-            const loadedKeys = q.loaded[l];
-            if (loadedKeys.length) {
-              loadedKeys.forEach(n => {
-                if (loaded[l][n] === undefined) loaded[l][n] = true;
-              });
-            }
-          });
-          q.done = true;
-          try {
-            if (q.errors.length) {
-              q.callback(q.errors);
-            } else {
-              q.callback();
-            }
-          } catch (e) {
-            thrown.push(e);
-          }
-        }
-      });
-      this.queue = this.queue.filter(q => !q.done);
-      this.emit('loaded', loaded);
-      if (thrown.length) throw thrown[0];
-    }
-    read(lng, ns, fcName, tried = 0, wait = this.retryTimeout, callback) {
-      if (!lng.length) return callback(null, {});
-      if (this.readingCalls >= this.maxParallelReads) {
-        this.waitingReads.push({
-          lng,
-          ns,
-          fcName,
-          tried,
-          wait,
-          callback
-        });
-        return;
-      }
-      this.readingCalls++;
-      const resolver = (err, data) => {
-        this.readingCalls--;
-        if (this.waitingReads.length > 0) {
-          const next = this.waitingReads.shift();
-          this.read(next.lng, next.ns, next.fcName, next.tried, next.wait, next.callback);
-        }
-        if (err && data && tried < this.maxRetries) {
-          setTimeout(() => {
-            this.read(lng, ns, fcName, tried + 1, wait * 2, callback);
-          }, wait);
-          return;
-        }
-        callback(err, data);
-      };
-      const fc = this.backend[fcName].bind(this.backend);
-      if (this.callbackApi === false || this.callbackApi === undefined && fc.length === 2) {
-        let r;
-        try {
-          r = fc(lng, ns);
-        } catch (err) {
-          resolver(err);
-          return;
-        }
-        if (r && typeof r.then === 'function') {
-          r.then(data => resolver(null, data), resolver);
-        } else {
-          resolver(null, r);
-        }
-        return;
-      }
-      return fc(lng, ns, resolver);
-    }
-    prepareLoading(languages, namespaces, options = {}, callback) {
-      if (!this.backend) {
-        this.logger.warn('No backend was added via i18next.use. Will not load resources.');
-        return callback && callback();
-      }
-      if (isString(languages)) languages = this.languageUtils.toResolveHierarchy(languages);
-      if (isString(namespaces)) namespaces = [namespaces];
-      const toLoad = this.queueLoad(languages, namespaces, options, callback);
-      if (!toLoad.toLoad.length) {
-        if (!toLoad.pending.length) callback();
-        return null;
-      }
-      let thrown;
-      toLoad.toLoad.forEach(name => {
-        try {
-          this.loadOne(name);
-        } catch (e) {
-          if (!thrown) thrown = {
-            error: e
-          };
-        }
-      });
-      if (thrown) throw thrown.error;
-    }
-    load(languages, namespaces, callback) {
-      this.prepareLoading(languages, namespaces, {}, callback);
-    }
-    reload(languages, namespaces, callback) {
-      this.prepareLoading(languages, namespaces, {
-        reload: true
-      }, callback);
-    }
-    loadOne(name, prefix = '') {
-      const s = name.split('|');
-      const lng = s[0];
-      const ns = s[1];
-      this.read(lng, ns, 'read', undefined, undefined, (err, data) => {
-        if (err) this.logger.warn(`${prefix}loading namespace ${ns} for language ${lng} failed`, err);
-        if (!err && data) this.logger.log(`${prefix}loaded namespace ${ns} for language ${lng}`, data);
-        this.loaded(name, err, data);
-      });
-    }
-    saveMissing(languages, namespace, key, fallbackValue, isUpdate, options = {}, clb = () => {}, hasLoadedNamespace = this.newestCloneHasLoadedNamespace || this.services?.utils?.hasLoadedNamespace) {
-      if (hasLoadedNamespace && !hasLoadedNamespace(namespace)) {
-        this.logger.warn(`did not save key "${key}" as the namespace "${namespace}" was not yet loaded`, 'This means something IS WRONG in your setup. You access the t function before i18next.init / i18next.loadNamespace / i18next.changeLanguage was done. Wait for the callback or Promise to resolve before accessing it!!!');
-        return;
-      }
-      if (key === undefined || key === null || key === '') return;
-      if (this.backend?.create) {
-        const opts = {
-          ...options,
-          isUpdate
-        };
-        const fc = this.backend.create.bind(this.backend);
-        if (this.callbackApi === false || this.callbackApi === undefined && fc.length < 6) {
-          try {
-            let r;
-            if (this.callbackApi === false || fc.length === 5) {
-              r = fc(languages, namespace, key, fallbackValue, opts);
-            } else {
-              r = fc(languages, namespace, key, fallbackValue);
-            }
-            if (r && typeof r.then === 'function') {
-              r.then(data => clb(null, data)).catch(clb);
-            } else {
-              clb(null, r);
-            }
-          } catch (err) {
-            clb(err);
-          }
-        } else {
-          fc(languages, namespace, key, fallbackValue, clb, opts);
-        }
-      }
-      if (!languages || !languages[0]) return;
-      this.store.addResource(languages[0], namespace, key, fallbackValue);
-    }
-  }
-
-  const get = () => ({
-    debug: false,
-    initAsync: true,
-    ns: ['translation'],
-    defaultNS: ['translation'],
-    fallbackLng: false,
-    fallbackNS: false,
-    supportedLngs: false,
-    nonExplicitSupportedLngs: false,
-    load: 'all',
-    preload: false,
-    keySeparator: '.',
-    nsSeparator: ':',
-    pluralSeparator: '_',
-    contextSeparator: '_',
-    enableSelector: false,
-    partialBundledLanguages: false,
-    saveMissing: false,
-    updateMissing: false,
-    saveMissingTo: 'fallback',
-    saveMissingPlurals: true,
-    missingKeyHandler: false,
-    missingInterpolationHandler: false,
-    postProcess: false,
-    postProcessPassResolved: false,
-    returnNull: false,
-    returnEmptyString: false,
-    returnObjects: false,
-    joinArrays: false,
-    returnedObjectHandler: false,
-    parseMissingKeyHandler: false,
-    appendNamespaceToMissingKey: false,
-    appendNamespaceToCIMode: false,
-    overloadTranslationOptionHandler: args => {
-      let ret = {};
-      if (typeof args[1] === 'object') ret = args[1];
-      if (isString(args[1])) ret.defaultValue = args[1];
-      if (isString(args[2])) ret.tDescription = args[2];
-      if (typeof args[2] === 'object' || typeof args[3] === 'object') {
-        const options = args[3] || args[2];
-        Object.keys(options).forEach(key => {
-          ret[key] = options[key];
-        });
-      }
-      return ret;
-    },
-    interpolation: {
-      escapeValue: true,
-      prefix: '{{',
-      suffix: '}}',
-      formatSeparator: ',',
-      unescapePrefix: '-',
-      nestingPrefix: '$t(',
-      nestingSuffix: ')',
-      nestingOptionsSeparator: ',',
-      maxReplaces: 1000,
-      skipOnVariables: true
-    },
-    cacheInBuiltFormats: true
-  });
-  const transformOptions = options => {
-    if (isString(options.ns)) options.ns = [options.ns];
-    if (isString(options.fallbackLng)) options.fallbackLng = [options.fallbackLng];
-    if (isString(options.fallbackNS)) options.fallbackNS = [options.fallbackNS];
-    if (options.supportedLngs && !options.supportedLngs.includes('cimode')) {
-      options.supportedLngs = options.supportedLngs.concat(['cimode']);
-    }
-    return options;
-  };
-
-  const noop = () => {};
-  const withDefaults = options => {
-    const defOpts = get();
-    const merged = {
-      ...defOpts,
-      ...options
-    };
-    merged.interpolation = {
-      ...defOpts.interpolation,
-      ...options.interpolation
-    };
-    if (typeof merged.overloadTranslationOptionHandler !== 'function') {
-      merged.overloadTranslationOptionHandler = defOpts.overloadTranslationOptionHandler;
-    }
-    return merged;
-  };
-  const configuredLanguageCodes = options => {
-    const codes = [].concat(options.supportedLngs || [], options.preload || []);
-    codes.push(...Object.keys(options.resources || {}));
-    const fallbackLng = options.fallbackLng;
-    if (isString(fallbackLng) || Array.isArray(fallbackLng)) codes.push(...[].concat(fallbackLng));else if (fallbackLng && typeof fallbackLng === 'object') {
-      Object.keys(fallbackLng).forEach(code => {
-        if (code !== 'default') codes.push(code);
-        codes.push(...[].concat(fallbackLng[code]));
-      });
-    }
-    return codes;
-  };
-  const isRefusedLanguageCode = (i18n, code) => {
-    if (!isString(code) || isSafeLanguageCode(code) || i18n.configuredLngs?.has(code)) return false;
-    i18n.logger.once(`lng:${code}`, 'warn', `refused the language code '${code.slice(0, 64)}' from lng, changeLanguage(), the language detector, loadLanguages(), loadResources() or reloadResources(): it is not configured and has other characters than letters, digits, '-', '_', '@' and '.' (or '..', or more than 128). List it in supportedLngs to use it`);
-    return true;
-  };
-  const maxAddedLanguages = 1000;
-  const keepRecentAddedLanguages = (i18n, preload) => {
-    const added = preload.filter(code => !i18n.configuredLngs?.has(code));
-    if (added.length <= maxAddedLanguages) return preload;
-    const dropped = new Set(added.slice(0, added.length - maxAddedLanguages));
-    return preload.filter(code => !dropped.has(code));
-  };
-  const appendHierarchy = (i18n, toLoad, lng) => {
-    if (!lng || lng === 'cimode') return;
-    i18n.services.languageUtils.toResolveHierarchy(lng).forEach(l => {
-      if (l !== 'cimode' && !toLoad.includes(l)) toLoad.push(l);
-    });
-  };
-  const bindMemberFunctions = inst => {
-    const mems = Object.getOwnPropertyNames(Object.getPrototypeOf(inst));
-    mems.forEach(mem => {
-      if (typeof inst[mem] === 'function') {
-        inst[mem] = inst[mem].bind(inst);
-      }
-    });
-  };
-  class I18n extends EventEmitter {
-    constructor(options = {}, callback) {
-      super();
-      this.userOptions = transformOptions(options);
-      this.options = withDefaults(this.userOptions);
-      this.services = {
-        postProcessors: Object.create(null)
-      };
-      this.logger = new Logger(null, this.options);
-      this.modules = {
-        external: []
-      };
-      bindMemberFunctions(this);
-      if (callback && !this.isInitialized && !options.isClone) {
-        if (!this.userOptions.initAsync) {
-          this.init(options, callback);
-          return this;
-        }
-        setTimeout(() => {
-          this.init(options, callback);
-        }, 0);
-      }
-    }
-    init(options = {}, callback) {
-      this.isInitializing = true;
-      if (typeof options === 'function') {
-        callback = options;
-        options = {};
-      }
-      if (options.defaultNS == null && options.ns) {
-        if (isString(options.ns)) {
-          options.defaultNS = options.ns;
-        } else if (!options.ns.includes('translation')) {
-          options.defaultNS = options.ns[0];
-        }
-      }
-      transformOptions(options);
-      const userOptions = {
-        ...this.userOptions,
-        ...options
-      };
-      this.options = withDefaults({
-        ...this.options,
-        ...options
-      });
-      if (userOptions.keySeparator !== undefined) {
-        this.options.userDefinedKeySeparator = userOptions.keySeparator;
-      }
-      if (userOptions.nsSeparator !== undefined) {
-        this.options.userDefinedNsSeparator = userOptions.nsSeparator;
-      }
-      if (!this.options.isClone) {
-        this.configuredLngs = new Set([...(this.configuredLngs || []), ...configuredLanguageCodes(userOptions)]);
-      }
-      const createClassOnDemand = ClassOrObject => {
-        if (!ClassOrObject) return null;
-        if (typeof ClassOrObject === 'function') return new ClassOrObject();
-        return ClassOrObject;
-      };
-      if (!this.options.isClone) {
-        this.logger.init(createClassOnDemand(this.modules.logger), this.options);
-        const {
-          logger
-        } = this;
-        this.pendingWarnings?.forEach(msg => this.logger.warn(msg));
-        this.pendingWarnings = undefined;
-        let formatter;
-        if (this.modules.formatter) {
-          formatter = this.modules.formatter;
-        } else {
-          formatter = Formatter;
-        }
-        const lu = new LanguageUtil(this.options, logger);
-        this.store = new ResourceStore(this.options.resources, this.options, logger);
-        const s = this.services;
-        s.logger = logger;
-        s.resourceStore = this.store;
-        s.languageUtils = lu;
-        s.pluralResolver = new PluralResolver(lu, {
-          prepend: this.options.pluralSeparator
-        }, logger);
-        if (formatter) {
-          s.formatter = createClassOnDemand(formatter);
-          if (s.formatter.init) s.formatter.init(s, this.options);
-          this.options.interpolation.format = s.formatter.format.bind(s.formatter);
-        }
-        s.interpolator = new Interpolator(this.options, logger);
-        s.utils = {
-          hasLoadedNamespace: this.hasLoadedNamespace.bind(this),
-          reloadResources: this.reloadResources.bind(this)
-        };
-        s.backendConnector = new Connector(createClassOnDemand(this.modules.backend), s.resourceStore, s, this.options);
-        s.backendConnector.on('*', (event, ...args) => {
-          this.emit(event, ...args);
-        });
-        if (this.modules.languageDetector) {
-          s.languageDetector = createClassOnDemand(this.modules.languageDetector);
-          if (s.languageDetector.init) s.languageDetector.init(s, this.options.detection, this.options);
-          if (s.languageDetector.async && callbackApiOf(s.languageDetector) === undefined) {
-            this.logger.deprecate('languageDetector: set callbackApi to declare how the async detect() answers (true: detect(callback); false: detect() returns a promise); guessing it from the number of parameters is deprecated');
-          }
-        }
-        if (this.modules.i18nFormat) {
-          s.i18nFormat = createClassOnDemand(this.modules.i18nFormat);
-          if (s.i18nFormat.init) s.i18nFormat.init(this);
-        }
-        this.translator = new Translator(this.services, this.options);
-        this.translator.on('*', (event, ...args) => {
-          this.emit(event, ...args);
-        });
-        this.modules.external.forEach(m => {
-          if (m.init) m.init(this);
-        });
-      }
-      this.format = this.options.interpolation.format;
-      if (!callback) callback = noop;
-      if (this.options.fallbackLng && !this.services.languageDetector && !this.options.lng) {
-        const codes = this.services.languageUtils.getFallbackCodes(this.options.fallbackLng);
-        if (codes.length > 0 && codes[0] !== 'dev') this.options.lng = codes[0];
-      }
-      if (!this.services.languageDetector && !this.options.lng) {
-        this.logger.warn('init: no languageDetector is used and no lng is defined');
-      }
-      const storeApi = ['getResource', 'hasResourceBundle', 'getResourceBundle', 'getDataByLanguage'];
-      storeApi.forEach(fcName => {
-        this[fcName] = (...args) => this.store[fcName](...args);
-      });
-      const storeApiChained = ['addResource', 'addResources', 'addResourceBundle', 'removeResourceBundle'];
-      storeApiChained.forEach(fcName => {
-        this[fcName] = (...args) => {
-          this.store[fcName](...args);
-          return this;
-        };
-      });
-      const deferred = defer();
-      const load = () => {
-        const finish = (err, t) => {
-          this.isInitializing = false;
-          if (this.isInitialized && !this.initializedStoreOnce) this.logger.warn('init: i18next is already initialized. You should call init just once!');
-          this.isInitialized = true;
-          if (!this.options.isClone) this.logger.log('initialized', this.options);
-          this.emit('initialized', this.options);
-          deferred.resolve(t);
-          callback(err, t);
-        };
-        if ((this.languages || this.isLanguageChangingTo) && !this.isInitialized) return finish(null, this.t.bind(this));
-        this.changeLanguage(this.options.lng, finish);
-      };
-      if (this.options.resources || !this.options.initAsync) {
-        load();
-      } else {
-        setTimeout(load, 0);
-      }
-      return deferred;
-    }
-    loadResources(language, callback = noop) {
-      let usedCallback = callback;
-      const usedLng = isString(language) && !isRefusedLanguageCode(this, language) ? language : this.language;
-      if (typeof language === 'function') usedCallback = language;
-      if (!this.options.resources || this.options.partialBundledLanguages) {
-        if (usedLng?.toLowerCase() === 'cimode' && (!this.options.preload || this.options.preload.length === 0)) return usedCallback();
-        const toLoad = [];
-        const append = lng => appendHierarchy(this, toLoad, lng);
-        if (!usedLng) {
-          const fallbacks = this.services.languageUtils.getFallbackCodes(this.options.fallbackLng);
-          fallbacks.forEach(l => append(l));
-        } else {
-          append(usedLng);
-        }
-        this.options.preload?.forEach?.(l => append(l));
-        this.services.backendConnector.load(toLoad, this.options.ns, e => {
-          if (!e && !this.resolvedLanguage && this.language) this.setResolvedLanguage(this.language);
-          usedCallback(e);
-        });
-      } else {
-        usedCallback(null);
-      }
-    }
-    reloadResources(lngs, ns, callback) {
-      const deferred = defer();
-      if (typeof lngs === 'function') {
-        callback = lngs;
-        lngs = undefined;
-      }
-      if (typeof ns === 'function') {
-        callback = ns;
-        ns = undefined;
-      }
-      if (!lngs) {
-        const requested = Object.keys(this.services.backendConnector.state).map(name => name.split('|')[0]);
-        lngs = [...new Set([...(this.languages || []), ...requested])].filter(l => l !== 'cimode');
-      } else if (isString(lngs)) {
-        if (isRefusedLanguageCode(this, lngs)) lngs = [];
-      } else {
-        lngs = lngs.filter(l => !isRefusedLanguageCode(this, l));
-      }
-      if (!ns) ns = this.options.ns;
-      if (!callback) callback = noop;
-      this.services.backendConnector.reload(lngs, ns, err => {
-        deferred.resolve();
-        callback(err);
-      });
-      return deferred;
-    }
-    use(module) {
-      if (!module) throw new Error('You are passing an undefined module! Please check the object you are passing to i18next.use()');
-      if (!module.type) throw new Error('You are passing a wrong module! Please check the object you are passing to i18next.use()');
-      const setModule = type => {
-        if (this.modules[type] && this.modules[type] !== module) {
-          const msg = `use: this ${type} replaces the ${type} passed to an earlier use() call; only one ${type} is used per instance`;
-          if (this.isInitializing || this.isInitialized) this.logger.warn(msg);else (this.pendingWarnings = this.pendingWarnings || []).push(msg);
-        }
-        this.modules[type] = module;
-      };
-      if (module.type === 'backend') {
-        setModule('backend');
-      }
-      if (module.type === 'logger' || module.log && module.warn && module.error) {
-        this.modules.logger = module;
-      }
-      if (module.type === 'languageDetector') {
-        setModule('languageDetector');
-      }
-      if (module.type === 'i18nFormat') {
-        setModule('i18nFormat');
-      }
-      if (module.type === 'postProcessor') {
-        this.services.postProcessors[module.name] = module;
-      }
-      if (module.type === 'formatter') {
-        setModule('formatter');
-      }
-      if (module.type === '3rdParty') {
-        this.modules.external.push(module);
-      }
-      return this;
-    }
-    hydrate(resources, lng) {
-      if (this.options.isClone) return this;
-      if (!this.services.resourceStore) {
-        this.logger.warn('hydrate: call init() first, the instance has no resource store yet');
-        return this;
-      }
-      if (resources && !this.initializedStoreOnce) {
-        this.services.resourceStore.data = resources;
-        Object.values(resources).forEach(lngResources => {
-          Object.keys(lngResources).forEach(ns => {
-            if (!this.options.ns.includes(ns)) this.options.ns.push(ns);
-          });
-        });
-        this.initializedStoreOnce = true;
-        this.isInitialized = true;
-      }
-      if (lng && !this.initializedLanguageOnce) {
-        this.changeLanguage(lng);
-        this.initializedLanguageOnce = true;
-      }
-      return this;
-    }
-    setResolvedLanguage(l) {
-      if (!l || !this.languages) return;
-      if (['cimode', 'dev'].includes(l)) return;
-      for (let li = 0; li < this.languages.length; li++) {
-        const lngInLngs = this.languages[li];
-        if (['cimode', 'dev'].includes(lngInLngs)) continue;
-        if (this.store.hasLanguageSomeTranslations(lngInLngs)) {
-          this.resolvedLanguage = lngInLngs;
-          break;
-        }
-      }
-      if (!this.resolvedLanguage && !this.languages.includes(l) && this.store.hasLanguageSomeTranslations(l)) {
-        this.resolvedLanguage = l;
-        this.languages.unshift(l);
-      }
-    }
-    changeLanguage(lng, callback) {
-      this.isLanguageChangingTo = lng;
-      const deferred = defer();
-      this.emit('languageChanging', lng);
-      const setLngProps = l => {
-        this.language = l;
-        this.languages = this.services.languageUtils.toResolveHierarchy(l);
-        this.resolvedLanguage = undefined;
-        this.setResolvedLanguage(l);
-      };
-      const done = (err, l) => {
-        if (l) {
-          if (this.isLanguageChangingTo === lng) {
-            setLngProps(l);
-            this.translator.changeLanguage(l);
-            this.isLanguageChangingTo = undefined;
-            this.emit('languageChanged', l);
-            this.logger.log('languageChanged', l);
-          }
-        } else {
-          this.isLanguageChangingTo = undefined;
-        }
-        deferred.resolve((...args) => this.t(...args));
-        if (callback) callback(err, (...args) => this.t(...args));
-      };
-      const setLng = lngs => {
-        if (!lng && !lngs && this.services.languageDetector) lngs = [];
-        const {
-          supportedLngs
-        } = this.options;
-        if (lngs && !supportedLngs) {
-          const accepted = [].concat(lngs).filter(c => !isRefusedLanguageCode(this, c));
-          if (accepted.length < [].concat(lngs).length) lngs = accepted;
-        }
-        const fl = isString(lngs) ? lngs : lngs && lngs[0];
-        let l = this.store.hasLanguageSomeTranslations(fl) ? fl : this.services.languageUtils.getBestMatchFromCodes(isString(lngs) ? [lngs] : lngs);
-        if (supportedLngs && isRefusedLanguageCode(this, l)) l = this.services.languageUtils.getBestMatchFromCodes([]);
-        if (l) {
-          if (!this.language) {
-            setLngProps(l);
-          }
-          if (!this.translator.language) this.translator.changeLanguage(l);
-          this.services.languageDetector?.cacheUserLanguage?.(l);
-        }
-        this.loadResources(l, err => {
-          done(err, l);
-        });
-      };
-      if (!lng && this.services.languageDetector && !this.services.languageDetector.async) {
-        setLng(this.services.languageDetector.detect());
-      } else if (!lng && this.services.languageDetector && this.services.languageDetector.async) {
-        const callbackApi = callbackApiOf(this.services.languageDetector);
-        if (callbackApi === false || callbackApi === undefined && this.services.languageDetector.detect.length === 0) {
-          this.services.languageDetector.detect().then(setLng);
-        } else {
-          this.services.languageDetector.detect(setLng);
-        }
-      } else {
-        setLng(lng);
-      }
-      return deferred;
-    }
-    getFixedT(lng, ns, keyPrefix, fixedOpts) {
-      const scopeNs = fixedOpts?.scopeNs;
-      const fixedT = (key, opts, ...rest) => {
-        let o;
-        if (typeof opts !== 'object') {
-          o = this.options.overloadTranslationOptionHandler([key, opts].concat(rest));
-        } else {
-          o = {
-            ...opts
-          };
-        }
-        o.lng = o.lng || fixedT.lng;
-        o.lngs = o.lngs || fixedT.lngs;
-        const explicitCallNs = o.ns !== undefined && o.ns !== null;
-        o.ns = o.ns || fixedT.ns;
-        if (o.keyPrefix !== '') o.keyPrefix = o.keyPrefix || keyPrefix || fixedT.keyPrefix;
-        const selectorOpts = {
-          ...this.options,
-          ...o
-        };
-        if (Array.isArray(scopeNs) && !explicitCallNs) selectorOpts.ns = scopeNs;
-        if (typeof o.keyPrefix === 'function') o.keyPrefix = keysFromSelector(o.keyPrefix, selectorOpts);
-        const keySeparator = this.options.keySeparator || '.';
-        let resultKey;
-        if (o.keyPrefix && Array.isArray(key)) {
-          resultKey = key.map(k => {
-            if (typeof k === 'function') k = keysFromSelector(k, selectorOpts);
-            return `${o.keyPrefix}${keySeparator}${k}`;
-          });
-        } else {
-          if (typeof key === 'function') key = keysFromSelector(key, selectorOpts);
-          resultKey = o.keyPrefix ? `${o.keyPrefix}${keySeparator}${key}` : key;
-        }
-        return this.t(resultKey, o);
-      };
-      if (isString(lng)) {
-        fixedT.lng = lng;
-      } else {
-        fixedT.lngs = lng;
-      }
-      fixedT.ns = ns;
-      fixedT.keyPrefix = keyPrefix;
-      return fixedT;
-    }
-    t(...args) {
-      if (!this.translator) {
-        this.logger.warn('t: called before init(); returning an empty string');
-        return '';
-      }
-      return this.translator.translate(...args);
-    }
-    exists(...args) {
-      return this.translator?.exists(...args);
-    }
-    setDefaultNamespace(ns) {
-      this.options.defaultNS = ns;
-      if (this.translator?.options) this.translator.options.defaultNS = ns;
-    }
-    hasLoadedNamespace(ns, options = {}) {
-      if (!this.isInitialized) {
-        this.logger.warn('hasLoadedNamespace: i18next was not initialized', this.languages);
-        return false;
-      }
-      if (!this.languages || !this.languages.length) {
-        this.logger.warn('hasLoadedNamespace: i18n.languages were undefined or empty', this.languages);
-        return false;
-      }
-      const lng = options.lng || this.resolvedLanguage || this.languages[0];
-      const fallbackLng = this.options ? this.options.fallbackLng : false;
-      const lastLng = this.languages[this.languages.length - 1];
-      if (lng.toLowerCase() === 'cimode') return true;
-      const loadNotPending = (l, n) => {
-        const loadState = this.services.backendConnector.state[`${l}|${n}`];
-        return loadState === -1 || loadState === 0 || loadState === 2;
-      };
-      if (options.precheck) {
-        const preResult = options.precheck(this, loadNotPending);
-        if (preResult !== undefined) return preResult;
-      }
-      if (this.hasResourceBundle(lng, ns)) return true;
-      if (!this.services.backendConnector.backend || this.options.resources && !this.options.partialBundledLanguages) return true;
-      const {
-        languageUtils
-      } = this.services;
-      const loadLng = !options.lng ? lng : languageUtils.isSupportedCode(lng) && languageUtils.toResolveHierarchy(lng, false)[0];
-      if ((!loadLng || loadNotPending(loadLng, ns)) && (!fallbackLng || loadNotPending(lastLng, ns))) return true;
-      return false;
-    }
-    loadNamespaces(ns, callback) {
-      const deferred = defer();
-      if (!this.options.ns || !this.services.backendConnector) {
-        if (callback) callback();
-        return Promise.resolve();
-      }
-      if (isString(ns)) ns = [ns];
-      ns.forEach(n => {
-        if (!this.options.ns.includes(n)) this.options.ns.push(n);
-      });
-      this.loadResources(err => {
-        deferred.resolve();
-        if (callback) callback(err);
-      });
-      return deferred;
-    }
-    loadLanguages(lngs, callback) {
-      const deferred = defer();
-      if (isString(lngs)) lngs = [lngs];
-      const preloaded = this.options.preload || [];
-      const newLngs = lngs.filter(lng => !preloaded.includes(lng) && !isRefusedLanguageCode(this, lng) && this.services.languageUtils.isSupportedCode(lng));
-      if (!newLngs.length) {
-        if (callback) callback();
-        return Promise.resolve();
-      }
-      this.options.preload = keepRecentAddedLanguages(this, preloaded.concat(newLngs));
-      const done = err => {
-        deferred.resolve();
-        if (callback) callback(err);
-      };
-      if (this.options.resources && !this.options.partialBundledLanguages) {
-        done(null);
-        return deferred;
-      }
-      const toLoad = [];
-      newLngs.forEach(lng => appendHierarchy(this, toLoad, lng));
-      this.services.backendConnector.load(toLoad, this.options.ns, err => {
-        if (!err && !this.resolvedLanguage && this.language) this.setResolvedLanguage(this.language);
-        done(err);
-      });
-      return deferred;
-    }
-    dir(lng) {
-      if (!lng) lng = this.resolvedLanguage || (this.languages?.length > 0 ? this.languages[0] : this.language);
-      if (!lng) return 'ltr';
-      try {
-        const l = new Intl.Locale(lng);
-        if (l && l.getTextInfo) {
-          const ti = l.getTextInfo();
-          if (ti && ti.direction) return ti.direction;
-        }
-      } catch (e) {}
-      const rtlLngs = ['ar', 'shu', 'sqr', 'ssh', 'xaa', 'yhd', 'yud', 'aao', 'abh', 'abv', 'acm', 'acq', 'acw', 'acx', 'acy', 'adf', 'ads', 'aeb', 'aec', 'afb', 'ajp', 'apc', 'apd', 'arb', 'arq', 'ars', 'ary', 'arz', 'auz', 'avl', 'ayh', 'ayl', 'ayn', 'ayp', 'bbz', 'pga', 'he', 'iw', 'ps', 'pbt', 'pbu', 'pst', 'prp', 'prd', 'ug', 'ur', 'ydd', 'yds', 'yih', 'ji', 'yi', 'hbo', 'men', 'xmn', 'fa', 'jpr', 'peo', 'pes', 'prs', 'dv', 'sam', 'ckb'];
-      const languageUtils = this.services?.languageUtils || new LanguageUtil(get());
-      if (lng.toLowerCase().indexOf('-latn') > 1) return 'ltr';
-      return rtlLngs.includes(languageUtils.getLanguagePartFromCode(lng)?.toLowerCase()) || lng.toLowerCase().indexOf('-arab') > 1 ? 'rtl' : 'ltr';
-    }
-    static createInstance(options = {}, callback) {
-      const instance = new I18n(options, callback);
-      instance.createInstance = I18n.createInstance;
-      return instance;
-    }
-    cloneInstance(options = {}, callback = noop) {
-      const forkResourceStore = options.forkResourceStore;
-      if (forkResourceStore) {
-        options = {
-          ...options
-        };
-        delete options.forkResourceStore;
-      }
-      const mergedOptions = {
-        ...this.options,
-        preload: false,
-        ...options,
-        ...{
-          isClone: true
-        }
-      };
-      const clone = new I18n(mergedOptions);
-      clone.logger = options.debug !== undefined || options.prefix !== undefined ? this.logger.clone(options) : this.logger;
-      const membersToCopy = ['store', 'language'];
-      membersToCopy.forEach(m => {
-        clone[m] = this[m];
-      });
-      clone.services = {
-        ...this.services
-      };
-      clone.services.postProcessors = Object.create(this.services.postProcessors);
-      clone.services.utils = {
-        ...clone.services.utils,
-        hasLoadedNamespace: clone.hasLoadedNamespace.bind(clone),
-        reloadResources: clone.reloadResources.bind(clone)
-      };
-      if (forkResourceStore) {
-        const copyData = obj => {
-          const copied = Array.isArray(obj) ? [...obj] : {
-            ...obj
-          };
-          Object.keys(copied).forEach(k => {
-            if (copied[k] && typeof copied[k] === 'object') copied[k] = copyData(copied[k]);
-          });
-          return copied;
-        };
-        const clonedData = copyData(this.store.data);
-        clone.store = new ResourceStore(clonedData, mergedOptions, this.logger);
-        clone.services.resourceStore = clone.store;
-      }
-      if (options.interpolation) {
-        const defOpts = get();
-        const mergedInterpolation = {
-          ...defOpts.interpolation,
-          ...this.options.interpolation,
-          ...options.interpolation
-        };
-        const mergedForInterpolator = {
-          ...mergedOptions,
-          interpolation: mergedInterpolation
-        };
-        clone.services.interpolator = new Interpolator(mergedForInterpolator, this.logger);
-      }
-      clone.configuredLngs = new Set([...(this.configuredLngs || []), ...configuredLanguageCodes(options)]);
-      clone.translator = new Translator(clone.services, mergedOptions);
-      clone.translator.on('*', (event, ...args) => {
-        clone.emit(event, ...args);
-      });
-      clone.init(mergedOptions, callback);
-      clone.translator.options = mergedOptions;
-      clone.translator.backendConnector.newestCloneHasLoadedNamespace = clone.hasLoadedNamespace.bind(clone);
-      return clone;
-    }
-    toJSON() {
-      return {
-        options: this.options,
-        store: this.store,
-        language: this.language,
-        languages: this.languages,
-        resolvedLanguage: this.resolvedLanguage
-      };
-    }
-  }
-  const instance = I18n.createInstance();
-
-  const createInstance = instance.createInstance;
-  instance.dir;
-  instance.init;
-  instance.loadResources;
-  instance.reloadResources;
-  instance.use;
-  instance.changeLanguage;
-  instance.getFixedT;
-  instance.t;
-  instance.exists;
-  instance.setDefaultNamespace;
-  instance.hasLoadedNamespace;
-  instance.loadNamespaces;
-  instance.loadLanguages;
-
   var zh = {
     languageName: "简体中文",
     language: "语言",
@@ -2645,7 +45,15 @@ SOFTWARE.
     next: "下一句",
     pause: "暂停",
     resume: "继续",
-    speechSettings: "语音设置",
+    paragraph: "段落",
+    previousParagraph: "上一段",
+    nextParagraph: "下一段",
+    readHere: "从当前可见段落朗读",
+    remember: "在此标签页记住进度",
+    readSaved: "从已保存的段落朗读",
+    nothingVisible: "当前视口没有可朗读的段落，请滚动到正文后重试",
+    storageUnavailable: "无法记住进度，请检查浏览器存储权限和 HTTPS",
+    speechSettings: "朗读与语音设置",
     voice: "首选本地语音",
     autoVoice: "自动匹配文本语言",
     follow: "跟随朗读滚动",
@@ -2731,7 +139,15 @@ SOFTWARE.
     next: "Next",
     pause: "Pause",
     resume: "Resume",
-    speechSettings: "Speech settings",
+    paragraph: "Paragraph",
+    previousParagraph: "Previous paragraph",
+    nextParagraph: "Next paragraph",
+    readHere: "Read from first visible paragraph",
+    remember: "Remember position in this tab",
+    readSaved: "Read from saved paragraph",
+    nothingVisible: "No readable paragraph is visible. Scroll to the article and try again.",
+    storageUnavailable: "Position unavailable. Check browser storage and HTTPS.",
+    speechSettings: "Reading and speech",
     voice: "Preferred local voice",
     autoVoice: "Match the text language automatically",
     follow: "Scroll with speech",
@@ -2799,12 +215,9 @@ SOFTWARE.
     goDown: "Down"
   };
 
-  const resources = { 'zh-CN': {translation:zh}, en: {translation:en} };
+  const resources = { 'zh-CN':zh, en };
   const locales = Object.keys(resources);
   const fallback = 'zh-CN';
-  const i18n = createInstance();
-  i18n.init({ resources, lng:fallback, fallbackLng:fallback, initAsync:false });
-
   function resolveLocale(value) {
     const automatic = !value || value === 'auto';
     const tag = automatic ? document.documentElement.lang || navigator.language : value;
@@ -2818,7 +231,8 @@ SOFTWARE.
   }
 
   function translator(locale) {
-    return i18n.getFixedT(locale)
+    const messages = resources[locale] || resources[fallback];
+    return key => messages[key] ?? resources[fallback][key] ?? key
   }
 
   // Resource strings are text, never HTML. Keep live controls and focus intact.
@@ -3137,6 +551,76 @@ SOFTWARE.
     return state
   }
 
+  // One opt-in bookmark per tab and namespace. No article text or raw URL is stored.
+  class Bookmark {
+    constructor(namespace, notify) {
+      this.key = namespace + ':bookmark';
+      this.notify = notify;
+      this.enabled = false;
+      try { this.enabled = !!sessionStorage.getItem(this.key); } catch { /* Blocked */ }
+      this.index = null;
+    }
+
+    async refresh() {
+      const token = {};
+      this.token = token;
+      this.page = this.index = null;
+      this.pending = undefined;
+      if (!this.enabled) return
+      const url = location.href;
+      try {
+        const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(url));
+        if (this.token !== token || url !== location.href) return
+        this.url = url;
+        this.page = btoa(String.fromCharCode(...new Uint8Array(bytes)));
+        const saved = JSON.parse(sessionStorage.getItem(this.key));
+        if (saved?.page === this.page && Number.isSafeInteger(saved.index) && saved.index >= 0) {
+          this.index = saved.index;
+        }
+        if (this.pending !== undefined) this.save(this.pending);
+        this.notify();
+      } catch {
+        if (this.token === token) this.fail();
+      }
+    }
+
+    destroy() {
+      this.token = null;
+    }
+
+    fail() {
+      this.token = null;
+      try { sessionStorage.removeItem(this.key); } catch { /* Blocked */ }
+      this.enabled = false;
+      this.page = this.index = null;
+      this.notify('storageUnavailable');
+    }
+
+    toggle() {
+      try {
+        if (this.enabled) sessionStorage.removeItem(this.key);
+        else sessionStorage.setItem(this.key, '{}');
+        this.enabled = !this.enabled;
+        this.refresh();
+        this.notify();
+      } catch { this.fail(); }
+    }
+
+    save(index) {
+      if (!this.enabled) return
+      if (!this.page) {
+        this.pending = index;
+        return
+      }
+      if (this.url !== location.href || index === this.index) return
+      try {
+        sessionStorage.setItem(this.key, index === null ? '{}' : JSON.stringify({page:this.page,index}));
+        this.index = index;
+        this.notify();
+      } catch { this.fail(); }
+    }
+  }
+
   // Keep punctuation inside numbers, dates, hostnames and query strings together.
   // Chinese punctuation and ASCII sentence endings also work across scripts.
   const sentencePattern = /(?:(?![.!?](?=\s|$|\p{Script=Han}))[^。！？；]){1,100}(?:[。！？；]|[.!?](?=\s|$|\p{Script=Han}))?|[。！？；.!?]/gu;
@@ -3239,21 +723,65 @@ SOFTWARE.
     return result.replace(/\s+/g,' ').trim() || root.title?.slice(0,limit) || ''
   }
 
-  // Keep DOM offsets for CSS Highlights. Pull the next sentence only on demand.
-  function* sentences(selector, range) {
-    let root;
-    const auto = !range && selector === undefined;
-    if (range) {
-      const node = range.commonAncestorContainer;
-      root = node.nodeType === 1 ? node : node.parentElement;
-    } else root = readingRoot(selector);
-    if (!allowed(root)) return
+  // Index readable blocks once per article session. Retain node references only.
+  // Sentence ranges and speech strings are created on demand, never for the whole page.
+  function article(selector) {
+    const root = readingRoot(selector);
+    const groups = [];
+    const auto = selector === undefined;
+    if (allowed(root)) {
+      let group = [];
+      for (const {node,text} of fragments(root, null, false, auto)) {
+        if (!node) {
+          group = [];
+        } else if (group.length || text.trim()) {
+          if (!group.length) groups.push(group);
+          group.push(node);
+        }
+      }
+    }
+    return {root,groups,auto}
+  }
+
+  function visibleParagraph({groups}) {
+    const range = new Range();
+    return groups.findIndex(group => {
+      range.setStartBefore(group[0]);
+      range.setEndAfter(group.at(-1));
+      const box = range.getBoundingClientRect();
+      return box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth
+    })
+  }
+
+  function* paragraphParts({root,groups,auto}, index) {
+    for (const node of groups[index]) {
+      const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+      if (!root.contains(node) || !allowed(el) || folded(node) || (auto && el.closest(secondary))) continue
+      if (node.nodeType === Node.TEXT_NODE) yield {node,text:node.data,start:0};
+      else yield {node,text:accessibleName(node)};
+    }
+  }
+
+  function* articleSentences(source, start) {
+    for (let index = start; index < source.groups.length; index++) {
+      const result = yield* sentences(paragraphParts(source,index),index);
+      if (result) return result
+    }
+  }
+
+  function* selectedSentences(range) {
+    const node = range.commonAncestorContainer;
+    const root = node.nodeType === 1 ? node : node.parentElement;
+    if (allowed(root)) return yield* sentences(fragments(root, range, false))
+  }
+
+  function* sentences(parts, paragraph) {
     let text = '', spans = [], lang;
-    for (const part of fragments(root, range, false, auto)) {
+    for (const part of parts) {
       if (part.node && part.text.trim()) {
         const next = language(part.node);
         if (spans.length && next !== lang) {
-          yield { text:text.replace(/\s+/g,' ').trim(), spans, lang };
+          yield { text:text.replace(/\s+/g,' ').trim(), spans, lang, paragraph };
           text = '';
           spans = [];
         }
@@ -3275,13 +803,13 @@ SOFTWARE.
         offset += piece.length;
         text += piece;
         if (text.length >= 100 || /[。！？；!?.]$/.test(piece)) {
-          if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans, lang };
+          if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans, lang, paragraph };
           text = '';
           spans = [];
         }
       }
     }
-    if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans, lang };
+    if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans, lang, paragraph };
   }
 
   class Reader {
@@ -3316,6 +844,7 @@ SOFTWARE.
       this.cancel();
       this.paused = false;
       this.queue = null;
+      this.article = null;
       this.history = [];
       this.index = -1;
       CSS.highlights?.delete('assist-reading');
@@ -3325,6 +854,22 @@ SOFTWARE.
       this.stop();
       this.queue = hoverTarget ? sentencesOfText(source, hoverTarget, runs) : source;
       this.move(1);
+    }
+
+    get paragraph() {
+      return this.history?.[this.index]?.paragraph
+    }
+
+    startArticle(source, index) {
+      this.stop();
+      this.article = source;
+      this.queue = articleSentences(source,index);
+      this.move(1);
+    }
+
+    jump(delta) {
+      const index = this.paragraph + delta;
+      if (this.article?.groups[index]) this.startArticle(this.article,index);
     }
 
     move(delta) {
@@ -3343,8 +888,9 @@ SOFTWARE.
     }
 
     finish(message) {
+      const article = this.article;
       this.stop();
-      this.report(message);
+      this.report(message, article);
     }
 
     pause() {
@@ -3532,7 +1078,7 @@ SOFTWARE.
     }
   }
 
-  var css = ":host{all:initial!important;direction:ltr!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important;font:16px/1.5 system-ui,\"Microsoft YaHei\",sans-serif!important;color:#102d48!important}#safe{--ink:#102d48;--sea:#006762;--mist:#edf4f6;--edge:14px;container-type:size;position:absolute;inset:max(env(safe-area-inset-top,0),var(--assist-top, 0px)) max(env(safe-area-inset-right,0),var(--assist-right, 0px)) max(env(safe-area-inset-bottom,0),var(--assist-bottom, 0px)) max(env(safe-area-inset-left,0),var(--assist-left, 0px))}*{box-sizing:border-box}[hidden]{display:none!important}aside,[data-id=open]{pointer-events:auto;position:absolute;right:var(--edge);top:var(--edge);border-radius:16px;background:#fff;box-shadow:0 8px 36px #102d4838;border:1px solid #b5c8d0}:host([data-left]) :is(aside,[data-id=open]:not(.launcher)){right:auto;left:var(--edge)}aside{width:min(352px,100% - 2*var(--edge));overflow:hidden;display:flex;flex-direction:column;max-height:calc(100% - 2*var(--edge))}header,footer,.step,button{display:flex;align-items:center}header{padding:6px 10px 6px 18px;background:var(--ink);color:#fff;flex-wrap:wrap}strong{cursor:grab;touch-action:none;user-select:none;margin-right:auto;font-size:19px}section{overflow:auto;overscroll-behavior:contain;padding:14px}button{font:inherit;font-weight:600;justify-content:center;gap:6px;cursor:pointer;border-radius:9px;border:1px solid #536b7d;background:var(--mist);color:inherit;padding:6px;min-height:44px;min-width:44px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}header button,footer button{background:0 0;border-color:currentColor}.grid,.tools{display:grid;grid-template-columns:2fr 1fr;gap:8px}.tools{grid-template-columns:repeat(2,1fr);margin-top:12px}[data-id=read],[data-id=open],[aria-pressed=true]{color:#fff;background:var(--sea)}[data-id=open]{padding:10px 15px}[aria-pressed=true]::after{content:\"✓\";font-weight:700}button:hover{box-shadow:inset 0 0 0 2px currentColor}:focus-visible{outline:3px solid #102d48;outline-offset:2px;box-shadow:0 0 0 2px #fff;scroll-margin:6px}button:disabled{opacity:.5;cursor:default}button[aria-disabled=true]{cursor:default;border-style:dashed;color:#465b69}button[aria-disabled=true]:hover{box-shadow:none}[role=status]{color:#38536b;font-size:14px;margin:9px 0}.step{min-height:52px;border-top:1px solid #d3e0e6}.step span{flex:1}.step button{background:0 0}output{width:64px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}footer{border-top:1px solid #d3e0e6;justify-content:center}footer button{width:100%}#custom label{display:block;padding:6px 2px}#custom .value{float:right;width:auto}#custom input{display:block;width:100%;min-height:44px;accent-color:var(--sea)}#caption.top{top:0;bottom:auto}#caption.light{background:#fff;color:#000}#caption:empty{display:none}#caption{pointer-events:auto;overscroll-behavior:contain;position:absolute;bottom:0;left:0;width:100%;overflow:auto;max-height:28%;background:var(--ink);color:#fff;text-align:center;padding:8px 16px;font-size:clamp(24px,3vw,42px);overflow-wrap:anywhere;border-top:4px solid #54d8c2}#mask{position:absolute;top:calc(var(--y,50%) - var(--height)/2);height:var(--height);width:100%;box-shadow:0 0 0 150vmax rgb(6 23 42/var(--shade));border-block:2px solid #54d8c2}#lines::before,#lines::after{content:\"\";position:absolute;background:#cf2525;outline:1px solid #fff}#lines::before{top:var(--y,50%);width:100%;height:2px}#lines::after{left:var(--x,50%);height:100%;width:2px}@media (max-width:480px){#safe{--edge:6px}section{padding:10px}button{gap:4px;font-size:15px}aside{max-height:calc(100% - 12px)}.step{min-height:46px}}.playback{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}summary{padding:10px 0;cursor:pointer;font-weight:600}select,details button{width:100%;font:inherit;min-height:44px;margin-bottom:8px}select{border:1px solid #536b7d;color:var(--ink);background:#fff;border-radius:6px}[data-id=open].launcher{--size:56px;width:var(--size);height:var(--size);padding:0;border-radius:50%;top:clamp(var(--edge),(100% - var(--size))*var(--position),100% - var(--size) - var(--edge));border:2px solid #fff;box-shadow:0 3px 12px #102d4859;touch-action:none;user-select:none}[data-id=open].launcher.dock-left{left:var(--edge);right:auto}.launcher svg{width:34px;height:34px;pointer-events:none}.launcher:hover{background:#004e4b}.launcher:active{cursor:grabbing}button span,.playback button,.step span{min-width:0;overflow-wrap:anywhere}button svg{flex-shrink:0}#locale{margin-top:4px}#position fieldset{min-width:0;margin:4px 0;border:1px solid #536b7d;padding:8px}#position fieldset div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#position button{margin:0;overflow-wrap:anywhere}#custom input{margin-inline:0}#custom .value{font-weight:700}header :focus-visible,[data-id=open]:focus-visible{outline-color:#fff;box-shadow:0 0 0 6px var(--ink)}#caption:focus-visible{outline:3px solid currentColor;outline-offset:-4px}:host([data-avoid=top]) :is([data-id=open],#caption){top:var(--edge)!important;bottom:auto}:host([data-avoid=bottom]) :is([data-id=open],#caption){top:auto!important;bottom:var(--edge)}@media (max-height:420px){aside{display:block;overflow:auto;overscroll-behavior:contain}section{overflow:visible}}@container (max-height: 420px){aside{display:block;overflow:auto;overscroll-behavior:contain}section{overflow:visible}}@media (prefers-color-scheme:dark){aside,select{color-scheme:dark;background:#142634;color:#eef6fa;--mist:#253e50}button,select,#position fieldset{border-color:#a4bdca}[role=status],button[aria-disabled=true]{color:#c5dbe6}:focus-visible{outline-color:#fff;box-shadow:0 0 0 2px var(--ink)}}@media (forced-colors:active){button,select,aside,[data-id=open],#position fieldset{border-color:ButtonText}[aria-pressed=true]{border:3px double Highlight}:focus-visible,header :focus-visible,[data-id=open]:focus-visible,#caption:focus-visible{outline-color:Highlight}button:disabled,button[aria-disabled=true]{opacity:1;color:GrayText}}@media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}";
+  var css = ":host{all:initial!important;direction:ltr!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important;font:16px/1.5 system-ui,\"Microsoft YaHei\",sans-serif!important;color:#102d48!important}#safe{--ink:#102d48;--sea:#006762;--mist:#edf4f6;--edge:14px;container-type:size;position:absolute;inset:max(env(safe-area-inset-top,0),var(--assist-top, 0px)) max(env(safe-area-inset-right,0),var(--assist-right, 0px)) max(env(safe-area-inset-bottom,0),var(--assist-bottom, 0px)) max(env(safe-area-inset-left,0),var(--assist-left, 0px))}*{box-sizing:border-box}[hidden]{display:none!important}aside,[data-id=open]{pointer-events:auto;position:absolute;right:var(--edge);top:var(--edge);border-radius:16px;background:#fff;box-shadow:0 8px 36px #102d4838;border:1px solid #b5c8d0}:host([data-left]) :is(aside,[data-id=open]:not(.launcher)){right:auto;left:var(--edge)}aside{width:min(352px,100% - 2*var(--edge));overflow:hidden;display:flex;flex-direction:column;max-height:calc(100% - 2*var(--edge))}header,footer,.step,button{display:flex;align-items:center}header{padding:6px 10px 6px 18px;background:var(--ink);color:#fff;flex-wrap:wrap}strong{cursor:grab;touch-action:none;user-select:none;margin-right:auto;font-size:19px}section{overflow:auto;overscroll-behavior:contain;padding:14px}button{font:inherit;font-weight:600;justify-content:center;gap:6px;cursor:pointer;border-radius:9px;border:1px solid #536b7d;background:var(--mist);color:inherit;padding:6px;min-height:44px;min-width:44px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}header button,footer button{background:0 0;border-color:currentColor}.grid,.tools{display:grid;grid-template-columns:2fr 1fr;gap:8px}.tools{grid-template-columns:repeat(2,1fr);margin-top:12px}[data-id=read],[data-id=open],[aria-pressed=true]{color:#fff;background:var(--sea)}[data-id=open]{padding:10px 15px}[aria-pressed=true]::after{content:\"✓\";font-weight:700}button:hover{box-shadow:inset 0 0 0 2px currentColor}:focus-visible{outline:3px solid #102d48;outline-offset:2px;box-shadow:0 0 0 2px #fff;scroll-margin:6px}button:disabled{opacity:.5;cursor:default}button[aria-disabled=true]{cursor:default;border-style:dashed;color:#465b69}button[aria-disabled=true]:hover{box-shadow:none}[role=status]{color:#38536b;font-size:14px;margin:9px 0}.step{min-height:52px;border-top:1px solid #d3e0e6}.step span{flex:1}.step button{background:0 0}output{width:64px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}footer{border-top:1px solid #d3e0e6;justify-content:center}footer button{width:100%}#custom label{display:block;padding:6px 2px}#custom .value{float:right;width:auto}#custom input{display:block;width:100%;min-height:44px;accent-color:var(--sea)}#caption.top{top:0;bottom:auto}#caption.light{background:#fff;color:#000}#caption:empty{display:none}#caption{pointer-events:auto;overscroll-behavior:contain;position:absolute;bottom:0;left:0;width:100%;overflow:auto;max-height:28%;background:var(--ink);color:#fff;text-align:center;padding:8px 16px;font-size:clamp(24px,3vw,42px);overflow-wrap:anywhere;border-top:4px solid #54d8c2}#mask{position:absolute;top:calc(var(--y,50%) - var(--height)/2);height:var(--height);width:100%;box-shadow:0 0 0 150vmax rgb(6 23 42/var(--shade));border-block:2px solid #54d8c2}#lines::before,#lines::after{content:\"\";position:absolute;background:#cf2525;outline:1px solid #fff}#lines::before{top:var(--y,50%);width:100%;height:2px}#lines::after{left:var(--x,50%);height:100%;width:2px}@media (max-width:480px){#safe{--edge:6px}section{padding:10px}button{gap:4px;font-size:15px}aside{max-height:calc(100% - 12px)}.step{min-height:46px}}#readingProgress{font-size:14px;margin-top:8px}#readingProgress progress{display:block;width:100%;accent-color:var(--sea)}.paragraphs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#speech button{overflow-wrap:anywhere}.playback{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}summary{padding:10px 0;cursor:pointer;font-weight:600}select,details button{width:100%;font:inherit;min-height:44px;margin-bottom:8px}select{border:1px solid #536b7d;color:var(--ink);background:#fff;border-radius:6px}[data-id=open].launcher{--size:56px;width:var(--size);height:var(--size);padding:0;border-radius:50%;top:clamp(var(--edge),(100% - var(--size))*var(--position),100% - var(--size) - var(--edge));border:2px solid #fff;box-shadow:0 3px 12px #102d4859;touch-action:none;user-select:none}[data-id=open].launcher.dock-left{left:var(--edge);right:auto}.launcher svg{width:34px;height:34px;pointer-events:none}.launcher:hover{background:#004e4b}.launcher:active{cursor:grabbing}button span,.playback button,.step span{min-width:0;overflow-wrap:anywhere}button svg{flex-shrink:0}#locale{margin-top:4px}#position fieldset{min-width:0;margin:4px 0;border:1px solid #536b7d;padding:8px}#position fieldset div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#position button{margin:0;overflow-wrap:anywhere}#custom input{margin-inline:0}#custom .value{font-weight:700}header :focus-visible,[data-id=open]:focus-visible{outline-color:#fff;box-shadow:0 0 0 6px var(--ink)}#caption:focus-visible{outline:3px solid currentColor;outline-offset:-4px}:host([data-avoid=top]) :is([data-id=open],#caption){top:var(--edge)!important;bottom:auto}:host([data-avoid=bottom]) :is([data-id=open],#caption){top:auto!important;bottom:var(--edge)}@media (max-height:420px){aside{display:block;overflow:auto;overscroll-behavior:contain}section{overflow:visible}}@container (max-height: 420px){aside{display:block;overflow:auto;overscroll-behavior:contain}section{overflow:visible}}@media (prefers-color-scheme:dark){aside,select{color-scheme:dark;background:#142634;color:#eef6fa;--mist:#253e50}button,select,#position fieldset{border-color:#a4bdca}[role=status],button[aria-disabled=true]{color:#c5dbe6}:focus-visible{outline-color:#fff;box-shadow:0 0 0 2px var(--ink)}}@media (forced-colors:active){button,select,aside,[data-id=open],#position fieldset{border-color:ButtonText}[aria-pressed=true]{border:3px double Highlight}:focus-visible,header :focus-visible,[data-id=open]:focus-visible,#caption:focus-visible{outline-color:Highlight}button:disabled,button[aria-disabled=true]{opacity:1;color:GrayText}}@media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}";
 
   const icons = {
     read: 'M5 4l14 8-14 8z',
@@ -3590,7 +1136,11 @@ SOFTWARE.
       el('div', {class:'grid'}, button('read'), button('stop')),
       el('div', {role:'status','aria-atomic':true}),
       el('div', {class:'playback'}, button('previous'), button('pause'), button('next')),
+      el('div', {id:'readingProgress',hidden:''},
+        el('span', {}), el('progress', {'data-label':'paragraph'})),
       el('details', {id:'speech'}, el('summary', {'data-t':'speechSettings'}),
+        el('div', {class:'paragraphs'}, button('previousParagraph'), button('nextParagraph')),
+        button('readHere'), button('remember',true), button('readSaved'),
         el('select', {id:'voice','data-label':'voice'}), button('follow', true)),
       step('rate','decreaseRate','increaseRate'),
       step('zoom','decreaseZoom','increaseZoom'),
@@ -3686,7 +1236,15 @@ SOFTWARE.
         el.closest('label').hidden = this.disabled.has(groups[el.name]);
       }
       root.querySelector('#custom').hidden = !root.querySelector('#custom label:not([hidden])');
-      this.reader = new Reader(msg => {
+      this.bookmark = new Bookmark(namespace, error => {
+        if (this.events.signal.aborted) return
+        this.syncBookmark();
+        if (error) this.status.textContent = this.t(error);
+      });
+      this.bookmark.refresh();
+      this.reader = new Reader((msg, completed) => {
+        if (completed && msg === 'finished') this.bookmark.save(null);
+        if (msg === 'speaking' && this.reader.article) this.bookmark.save(this.reader.paragraph);
         if (!this.reader.queue) this.continuous = false;
         if (msg === 'changed') this.caption.textContent = '';
         this.updatePlayback(msg);
@@ -3844,7 +1402,15 @@ SOFTWARE.
       if (changed) this.render();
     }
 
+    syncBookmark() {
+      const {enabled, index} = this.bookmark;
+      this.root.querySelector('[data-id=remember]').setAttribute('aria-pressed', enabled);
+      this.root.querySelector('[data-id=readSaved]').setAttribute('aria-disabled', index === null);
+    }
+
     routeChanged() {
+      this.bookmark.refresh();
+      this.syncBookmark();
       if (!this.opener?.isConnected) this.opener = null;
       this.stop();
       if (this.caption) this.caption.textContent = '';
@@ -3909,14 +1475,34 @@ SOFTWARE.
           this.render();
           return this.launcher.focus()
         case 'reset': return this.reset()
+        case 'remember':
+          if (this.disabled.has('read')) return
+          this.bookmark.toggle();
+          if (this.reader.article) this.bookmark.save(this.reader.paragraph);
+          return
+        case 'previousParagraph': return this.reader.jump(-1)
+        case 'nextParagraph': return this.reader.jump(1)
+        case 'readHere':
+        case 'readSaved':
         case 'read': {
+          if (this.disabled.has('read')) return
           this.stop();
           s.hover = false;
           this.update();
           const selection = window.getSelection();
           const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null;
           this.continuous = true;
-          this.reader.read(sentences(this.config.content, range));
+          if (id === 'read' && range) return this.reader.read(selectedSentences(range))
+          const source = article(this.config.content);
+          let index = 0;
+          if (id === 'readHere') index = visibleParagraph(source);
+          if (id === 'readSaved') index = this.bookmark.url === location.href ? this.bookmark.index : null;
+          if (!source.groups[index]) {
+            this.continuous = false;
+            if (id === 'readSaved') this.bookmark.save(null);
+            return this.updatePlayback(id === 'readHere' ? 'nothingVisible' : 'empty')
+          }
+          this.reader.startArticle(source,index);
           return
         }
         case 'pause': return this.reader.pause()
@@ -3956,7 +1542,8 @@ SOFTWARE.
       root.getElementById('mask').hidden = !s.show || !s.mask;
       root.getElementById('lines').hidden = !s.show || !s.pointer;
       this.caption.hidden = !s.show || !s.bigtext;
-      root.querySelectorAll('[aria-pressed]').forEach(el => el.setAttribute('aria-pressed', s[el.dataset.id]));
+      this.syncBookmark();
+      root.querySelectorAll('[aria-pressed]:not([data-id=remember])').forEach(el => el.setAttribute('aria-pressed', s[el.dataset.id]));
       for (const key of ['rate', 'zoom', 'font']) {
         const output = root.getElementById(key);
         const value = key === 'rate' ? s[key] + this.t('speedUnit') : Math.round(s[key] * 100) + this.t('percentUnit');
@@ -4008,9 +1595,26 @@ SOFTWARE.
       const pause = this.root.querySelector('[data-id=pause]');
       const label = this.t(this.reader.paused ? 'resume' : 'pause');
       if (pause.textContent !== label) pause.textContent = label;
-      for (const control of this.root.querySelectorAll('.playback button')) {
+      const index = this.reader.paragraph;
+      const total = this.reader.article?.groups.length;
+      const progress = this.root.getElementById('readingProgress');
+      progress.hidden = index == null;
+      if (!progress.hidden) {
+        const meter = progress.querySelector('progress');
+        const label = this.t('paragraph') + ' ' + (index + 1) + ' / ' + total;
+        if (progress.firstChild.textContent !== label) {
+          meter.max = total;
+          meter.value = index + 1;
+          meter.setAttribute('aria-valuetext', label);
+          progress.firstChild.textContent = label;
+        }
+      }
+      for (const control of this.root.querySelectorAll('.playback button,.paragraphs button')) {
+        const id = control.dataset.id;
         const unavailable = !this.reader.queue ||
-          (control.dataset.id === 'previous' && this.reader.index < 1);
+          (id === 'previous' && this.reader.index < 1) ||
+          (id === 'previousParagraph' && !(index > 0)) ||
+          (id === 'nextParagraph' && !(index + 1 < total));
         if (control.getAttribute('aria-disabled') !== String(unavailable)) {
           control.setAttribute('aria-disabled', String(unavailable));
         }
@@ -4025,8 +1629,9 @@ SOFTWARE.
       if (this.reader) this.updatePlayback('hint');
     }
 
-    reset() {
+    reset(clearBookmark = true) {
       if (this.events.signal.aborted) return
+      if (clearBookmark && this.bookmark?.enabled) this.bookmark.toggle();
       this.stop();
       this.state = { ...defaults, show: this.state.show };
       if (this.root) this.root.querySelector('#voice').value = '';
@@ -4037,7 +1642,7 @@ SOFTWARE.
     close() {
       if (this.events.signal.aborted) return
       this.state.show = false;
-      this.reset();
+      this.reset(false);
       const target = this.opener?.isConnected ? this.opener : this.launcher;
       target?.focus({ preventScroll: true });
       this.opener = null;
@@ -4053,6 +1658,7 @@ SOFTWARE.
       this.stop();
       cancelAnimationFrame(this.frame);
       this.events.abort();
+      this.bookmark?.destroy();
       this.fonts?.set(1);
       this.style?.remove();
       this.host?.remove();

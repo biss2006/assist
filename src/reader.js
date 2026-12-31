@@ -100,21 +100,65 @@ export function readableText(root, runs, limit = 300) {
   return result.replace(/\s+/g,' ').trim() || root.title?.slice(0,limit) || ''
 }
 
-// Keep DOM offsets for CSS Highlights. Pull the next sentence only on demand.
-export function* sentences(selector, range) {
-  let root
-  const auto = !range && selector === undefined
-  if (range) {
-    const node = range.commonAncestorContainer
-    root = node.nodeType === 1 ? node : node.parentElement
-  } else root = readingRoot(selector)
-  if (!allowed(root)) return
+// Index readable blocks once per article session. Retain node references only.
+// Sentence ranges and speech strings are created on demand, never for the whole page.
+export function article(selector) {
+  const root = readingRoot(selector)
+  const groups = []
+  const auto = selector === undefined
+  if (allowed(root)) {
+    let group = []
+    for (const {node,text} of fragments(root, null, false, auto)) {
+      if (!node) {
+        group = []
+      } else if (group.length || text.trim()) {
+        if (!group.length) groups.push(group)
+        group.push(node)
+      }
+    }
+  }
+  return {root,groups,auto}
+}
+
+export function visibleParagraph({groups}) {
+  const range = new Range()
+  return groups.findIndex(group => {
+    range.setStartBefore(group[0])
+    range.setEndAfter(group.at(-1))
+    const box = range.getBoundingClientRect()
+    return box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth
+  })
+}
+
+function* paragraphParts({root,groups,auto}, index) {
+  for (const node of groups[index]) {
+    const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node
+    if (!root.contains(node) || !allowed(el) || folded(node) || (auto && el.closest(secondary))) continue
+    if (node.nodeType === Node.TEXT_NODE) yield {node,text:node.data,start:0}
+    else yield {node,text:accessibleName(node)}
+  }
+}
+
+function* articleSentences(source, start) {
+  for (let index = start; index < source.groups.length; index++) {
+    const result = yield* sentences(paragraphParts(source,index),index)
+    if (result) return result
+  }
+}
+
+export function* selectedSentences(range) {
+  const node = range.commonAncestorContainer
+  const root = node.nodeType === 1 ? node : node.parentElement
+  if (allowed(root)) return yield* sentences(fragments(root, range, false))
+}
+
+function* sentences(parts, paragraph) {
   let text = '', spans = [], lang
-  for (const part of fragments(root, range, false, auto)) {
+  for (const part of parts) {
     if (part.node && part.text.trim()) {
       const next = language(part.node)
       if (spans.length && next !== lang) {
-        yield { text:text.replace(/\s+/g,' ').trim(), spans, lang }
+        yield { text:text.replace(/\s+/g,' ').trim(), spans, lang, paragraph }
         text = ''
         spans = []
       }
@@ -136,13 +180,13 @@ export function* sentences(selector, range) {
       offset += piece.length
       text += piece
       if (text.length >= 100 || /[。！？；!?.]$/.test(piece)) {
-        if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans, lang }
+        if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans, lang, paragraph }
         text = ''
         spans = []
       }
     }
   }
-  if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans, lang }
+  if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans, lang, paragraph }
 }
 
 export class Reader {
@@ -177,6 +221,7 @@ export class Reader {
     this.cancel()
     this.paused = false
     this.queue = null
+    this.article = null
     this.history = []
     this.index = -1
     CSS.highlights?.delete('assist-reading')
@@ -186,6 +231,22 @@ export class Reader {
     this.stop()
     this.queue = hoverTarget ? sentencesOfText(source, hoverTarget, runs) : source
     this.move(1)
+  }
+
+  get paragraph() {
+    return this.history?.[this.index]?.paragraph
+  }
+
+  startArticle(source, index) {
+    this.stop()
+    this.article = source
+    this.queue = articleSentences(source,index)
+    this.move(1)
+  }
+
+  jump(delta) {
+    const index = this.paragraph + delta
+    if (this.article?.groups[index]) this.startArticle(this.article,index)
   }
 
   move(delta) {
@@ -204,8 +265,9 @@ export class Reader {
   }
 
   finish(message) {
+    const article = this.article
     this.stop()
-    this.report(message)
+    this.report(message, article)
   }
 
   pause() {

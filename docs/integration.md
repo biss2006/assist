@@ -63,7 +63,7 @@ Assist operates on the rendered DOM. Static, server-rendered and client-rendered
 | [Initialization](../src/assist-entry.js) | Waits for the body if needed. Repeated execution reuses the current instance. | Configure before the first load. |
 | [Mounting](../src/assist.js) | Adds a host to body and places the controls in Shadow DOM. | Theme selectors generally cannot target internal buttons. Enhancements still affect site content. |
 | [Visual controls](../src/effects.js) | Adds styles to head. Zoom affects direct children of body. Font scaling uses original computed sizes. | Test both controls. Structural changes can trigger a new font measurement pass. |
-| [Speech](../src/reader.js) | Traverses content on demand and tracks ranges for highlighting. Uses local voices matching the content language. | Speech, highlights and captions have different browser requirements. The speech queue is shared. |
+| [Speech](../src/reader.js) | Indexes article blocks at playback start and builds sentence ranges on demand. Uses local voices matching the content language. | Speech, highlights and captions have different browser requirements. The speech queue is shared. |
 | [Recovery](../src/navigation.js) | Observes direct children of html, head and body to restore removed hosts or styles. | Same-document swaps preserve subscriptions and settings. Destroying the instance disables recovery. |
 
 ### Navigation
@@ -292,6 +292,13 @@ openState stays true while minimized. zoomState reports the zoom multiplier. big
 | showTag() | Hide the launcher and follow same-origin HTTP(S) assist-href destinations from site triggers. Load Assist on the destination too |
 
 Local storage holds preferences under the namespace and launcher position under `<namespace>:launcher`. Blocked storage limits settings to the current page. Protocol, host and port must match to share storage.
+
+### Reading position and privacy
+
+- Article playback indexes readable blocks at the start. Headings, paragraphs, list items and line breaks can start a block. Inline language changes only split utterances. Restart playback after edits to rebuild the index. An ordinal can point to different content after reordering.
+- Read from the first visible paragraph starts at the beginning of the first article block intersecting the viewport. A message appears if no block is visible. Jumps start at the target paragraph. Selection and hover reading bypass paragraph navigation.
+- Remembering progress requires explicit opt-in. Each namespace has one sessionStorage entry named `<namespace>:bookmark` with a SHA-256 digest of the full URL (including query and hash) and a zero-based paragraph index. The digest distinguishes pages and does not guarantee anonymity. No raw URLs, article text or selections are stored.
+- Exiting the toolbar keeps the enabled bookmark. Finishing clears the position. Resetting or turning memory off removes the record. Navigation never starts speech automatically. Saving requires a secure context and session storage. Reading remains available if storage fails.
 
 ### Mobile screens and fixed navigation
 

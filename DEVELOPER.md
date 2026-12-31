@@ -91,7 +91,7 @@ npm test
 3. Add new keys to every catalog. Templates use `data-t` for text, `data-label` for accessible names and `data-title` for titles. Insert translated strings through textContent or attributes. Dynamic prompts use the instance’s t(key). The reader reports keys. Article text and device voice names come from outside the catalogs.
 4. Run `pnpm test` to check key format, parity and nonempty values. Check a 320px viewport, keyboard focus, accessible names, missing voice messages and real speech. Run `pnpm build` and commit all four dist files.
 
-Both bundles embed i18next and the catalogs. Adding a right-to-left language also requires testing direction, docking and focus order.
+Rollup uses i18next at build time to resolve flat static strings. Both bundles embed the compiled catalogs and look up keys locally with a Chinese fallback. Extend the build, runtime and tests before adding interpolation or plural rules. Adding a right-to-left language also requires testing direction, docking and focus order.
 
 ## Releases and CI
 

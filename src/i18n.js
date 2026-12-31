@@ -1,13 +1,9 @@
-import { createInstance } from 'i18next'
 import zh from './locales/zh-CN.json'
 import en from './locales/en.json'
 
-const resources = { 'zh-CN': {translation:zh}, en: {translation:en} }
+const resources = { 'zh-CN':zh, en }
 export const locales = Object.keys(resources)
 const fallback = 'zh-CN'
-const i18n = createInstance()
-i18n.init({ resources, lng:fallback, fallbackLng:fallback, initAsync:false })
-
 export function resolveLocale(value) {
   const automatic = !value || value === 'auto'
   const tag = automatic ? document.documentElement.lang || navigator.language : value
@@ -21,7 +17,8 @@ export function resolveLocale(value) {
 }
 
 export function translator(locale) {
-  return i18n.getFixedT(locale)
+  const messages = resources[locale] || resources[fallback]
+  return key => messages[key] ?? resources[fallback][key] ?? key
 }
 
 // Resource strings are text, never HTML. Keep live controls and focus intact.

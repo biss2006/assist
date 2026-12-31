@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium, firefox, webkit } from 'playwright'
 import { resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
 
 const browserTypes = { chromium, firefox, webkit }
 const browserName = process.env.ASSIST_BROWSER || 'chromium'
@@ -117,7 +118,7 @@ test('private text excluded from captions, full text and selections', async t =>
   await p.waitForTimeout(250)
   assert.equal(await p.locator('#caption').textContent(), '')
   await p.locator('[data-id=read]').click()
-  assert.equal(await p.evaluate(() => spoken.join('')), '公开内容 其它')
+  assert.deepEqual(await p.evaluate(() => spoken), ['公开内容','其它'])
   await p.evaluate(() => { spoken.length = 0; window.getSelection().selectAllChildren(document.querySelector('p')) })
   await p.locator('[data-id=read]').click()
   assert.equal(await p.evaluate(() => spoken.join('')), '公开内容')
@@ -1193,4 +1194,141 @@ test('delayed voice availability rechecks language, privacy and stale ranges', a
   })
   assert.deepEqual(await p.evaluate(() => afterEdit),['',true])
   assert.deepEqual(await p.evaluate(() => said),['First.','Again.'])
+})
+
+test('article progress follows paragraph jumps and excludes hidden or private blocks', async t => {
+  const p = await demo(t,375)
+  await mockVoice(p)
+  await p.locator('main').evaluate(el => el.innerHTML =
+    '<h2>标题</h2><p>开始。继续。</p><p hidden>隐</p><p data-assist-private>密</p><p>结尾</p>')
+  await press(p,'read')
+  const progress = p.locator('#readingProgress')
+  const next = p.locator('[data-id=nextParagraph]')
+  const previous = p.locator('[data-id=previousParagraph]')
+  assert.equal(await progress.textContent(),'段落 1 / 3')
+  assert.equal(await previous.getAttribute('aria-disabled'),'true')
+  await p.locator('#speech summary').click()
+  await p.evaluate(() => window.stale = lastMessage)
+  await next.click()
+  await p.evaluate(() => { stale.onend(); lastMessage.onend() })
+  assert.equal(await progress.textContent(),'段落 2 / 3')
+  await next.click()
+  assert.equal(await next.getAttribute('aria-disabled'),'true')
+  await previous.click()
+  assert.deepEqual(await p.evaluate(() => said),['标题','开始。','继续。','结尾','开始。'])
+  await press(p,'stop')
+  assert.ok(await progress.isHidden())
+  await p.evaluate(() => {
+    getSelection().selectAllChildren(document.querySelector('h2'))
+    AssistEntry.action('read')
+  })
+  assert.ok(await progress.isHidden())
+  assert.equal(await next.getAttribute('aria-disabled'),'true')
+})
+
+test('visible start uses viewport geometry and does not fall back to hidden content', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.evaluate(() => {
+    const el = document.querySelector('main')
+    el.innerHTML = '<p>之前</p><p data-assist-private>不读</p><p id="visible">这里</p><p>之后</p>'
+    el.style.paddingBottom = '200vh'
+    document.querySelector('#visible').scrollIntoView()
+    AssistEntry.action('readHere')
+  })
+  assert.deepEqual(await p.evaluate(() => said), ['这里'])
+  assert.equal(await p.locator('#readingProgress').textContent(),'段落 2 / 3')
+  await p.evaluate(() => {
+    window.scrollTo(0,document.body.scrollHeight)
+    AssistEntry.action('readHere')
+  })
+  assert.deepEqual(await p.evaluate(() => [said, AssistEntry.status.textContent === AssistEntry.t('nothingVisible')]),[['这里'],true])
+})
+
+test('position memory is opt-in, scoped to the page, and erased after completion or opt-out', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  const key = 'wza-assist:bookmark'
+  const content = '<p>First</p><p>Second</p><p>Third</p>'
+  await p.locator('main').evaluate((el,html) => el.innerHTML = html,content)
+  await press(p,'read')
+  await p.evaluate(() => lastMessage.onend())
+  assert.equal(await p.evaluate(key => sessionStorage.getItem(key),key),null)
+  await p.locator('#speech summary').click()
+  await press(p,'remember')
+  await p.waitForFunction(key => JSON.parse(sessionStorage.getItem(key))?.index === 1,key)
+  const saved = await p.evaluate(key => sessionStorage.getItem(key),key)
+  assert.doesNotMatch(saved,/First|Second|Third|demo.test|example/)
+  assert.deepEqual(Object.keys(JSON.parse(saved)).sort(),['index','page'])
+  await p.reload()
+  await mockVoice(p)
+  await p.locator('main').evaluate((el,html) => el.innerHTML = html,content)
+  await p.waitForFunction(() => AssistEntry.bookmark.index === 1)
+  await p.evaluate(() => { AssistEntry.show(); AssistEntry.action('readSaved') })
+  assert.deepEqual(await p.evaluate(() => said),['Second'])
+  await p.evaluate(() => {
+    history.pushState({},'','/elsewhere')
+    AssistEntry.routeChanged()
+  })
+  await p.waitForFunction(() => AssistEntry.bookmark.url === location.href)
+  assert.equal(await p.locator('[data-id=readSaved]').getAttribute('aria-disabled'),'true')
+  await p.evaluate(() => {
+    history.replaceState({},'','/example/index.html')
+    AssistEntry.routeChanged()
+  })
+  await p.waitForFunction(() => AssistEntry.bookmark.index === 1)
+  await p.evaluate(() => {
+    AssistEntry.action('readSaved')
+    lastMessage.onend()
+    lastMessage.onend()
+  })
+  assert.equal(await p.evaluate(() => AssistEntry.bookmark.index),null)
+  assert.equal(await p.evaluate(key => sessionStorage.getItem(key),key),'{}')
+  await p.evaluate(() => AssistEntry.action('remember'))
+  assert.equal(await p.evaluate(key => sessionStorage.getItem(key),key),null)
+})
+
+test('blocked session storage leaves article playback available', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.evaluate(() => {
+    Object.defineProperty(window,'sessionStorage',{get(){throw Error('blocked')}})
+    AssistEntry.action('remember')
+  })
+  assert.equal(await p.locator('[data-id=remember]').getAttribute('aria-pressed'),'false')
+  await press(p,'read')
+  assert.equal(await p.evaluate(() => said.length),1)
+})
+
+test('compiled static translations preserve every catalog string', async t => {
+  const p = await demo(t)
+  for (const lang of ['zh-CN','en']) {
+    const catalog = JSON.parse(await readFile('src/locales/' + lang + '.json','utf8'))
+    const messages = await p.evaluate(([locale,keys]) => {
+      AssistEntry.setLocale(locale)
+      return Object.fromEntries(keys.map(key => [key,AssistEntry.t(key)]))
+    },[lang,Object.keys(catalog)])
+    assert.deepEqual(messages,catalog)
+  }
+})
+
+test('reset forgets a bookmark and selection reading never overwrites it', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await p.evaluate(() => {
+    const main = document.querySelector('main')
+    main.innerHTML = '<p>One</p><p>Two</p>'
+    AssistEntry.action('remember')
+    AssistEntry.action('read')
+    AssistEntry.action('nextParagraph')
+  })
+  await p.waitForFunction(() => AssistEntry.bookmark.index === 1)
+  await p.evaluate(() => {
+    getSelection().selectAllChildren(document.querySelector('main p'))
+    AssistEntry.action('read')
+    lastMessage.onend()
+  })
+  assert.equal(await p.evaluate(() => AssistEntry.bookmark.index),1)
+  await p.evaluate(() => AssistEntry.reset())
+  assert.equal(await p.evaluate(() => sessionStorage.getItem('wza-assist:bookmark')),null)
 })

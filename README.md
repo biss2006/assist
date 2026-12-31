@@ -76,6 +76,12 @@ A selection takes priority. Otherwise Assist looks for a marked article, common 
 
 Reading preferences use same-origin local storage. Reloading an enabled page restores the minimized toolbar. Exiting resets reading preferences and keeps the launcher position.
 
+### Paragraph navigation (development build)
+
+Article playback shows the current paragraph and total. Open **Reading and speech** to move between paragraphs or start at the first visible paragraph. Selections and hover do not change your article position.
+
+**Remember position in this tab** is off by default. Enable it and choose **Read from saved paragraph** after reloading the same page. Turn it off or reset to clear the record. Use the bundles from this branch for these controls. The pinned v0.3.0 release above predates them.
+
 ## Language and speech
 
 Assist follows `<html lang>`, then the browser language if the attribute is absent. Unsupported languages fall back to Simplified Chinese. Choose a language at the bottom of the panel or set the initial language before loading the script.
