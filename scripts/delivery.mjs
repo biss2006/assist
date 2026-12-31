@@ -24,16 +24,18 @@ export function scriptTag(file, integrity) {
 // Both paths must use the same pinned bytes, including on an integrity failure.
 export function loader(file, integrity) {
   return `(() => {
+  const policy = window.AssistOptions?.scriptURLPolicy
+  const source = url => policy ? policy.createScriptURL(url) : url
   const script = document.createElement('script')
   script.nonce = document.currentScript?.nonce || ''
   script.crossOrigin = 'anonymous'
   script.integrity = '${integrity}'
-  script.src = '${cdn}${file}'
+  script.src = source('${cdn}${file}')
   script.onerror = () => {
     const local = document.createElement('script')
     local.nonce = script.nonce
     local.integrity = script.integrity
-    local.src = '/assets/${file}'
+    local.src = source(location.origin + '/assets/${file}')
     document.head.append(local)
   }
   document.head.append(script)

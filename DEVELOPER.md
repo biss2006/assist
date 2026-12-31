@@ -69,7 +69,7 @@ window.AssistOptions = {
 }
 ~~~
 
-The constructor accepts the same [options](docs/integration.md#configuration-and-api). Check CSP nonces, data URL cursor support and zoomed overlays before deploying. URL changes clear speech and captions. Call destroy() when a manually managed instance leaves the page.
+The constructor accepts the same [options](docs/integration.md#configuration-and-api). Check CSP nonces, data URL cursor support and zoomed overlays before deploying. URL changes clear speech and captions. Call destroy() when a manually managed instance leaves the page. Controls use DOM APIs. See [Trusted Types](docs/integration.md#trusted-types) for the optional loader.
 
 ## Frameworks and verification
 

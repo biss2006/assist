@@ -312,7 +312,31 @@ openState 表示阅读功能是否启用，收起面板后仍为 true。zoomStat
 <script defer nonce="{{nonce}}" src="/assets/assist-loader.js"></script>
 ~~~
 
-加载器会把 nonce 传递给 CDN 脚本和本地回退脚本，自动入口再传递给动态样式。回退需部署同一版本的 /assets/assist-entry.min.js。此方案适用于提供加载器的版本。强制 Trusted Types 时，模板使用的 innerHTML 仍可能被拦截。
+加载器会把 nonce 传递给 CDN 脚本和本地回退脚本，自动入口再传递给动态样式。回退需部署同一版本的 /assets/assist-entry.min.js。此方案适用于提供加载器的版本。
+
+### Trusted Types
+
+本次更新的两个入口使用 DOM API 构建界面。若策略包含 `require-trusted-types-for 'script'; trusted-types 'none'`，在网页静态 HTML 中直接引用入口文件。脚本和样式仍需符合站点 CSP。此说明不适用于旧版 v0.2.0。
+
+仅可选的 assist-loader.js 需要动态设置脚本地址。若站点允许名为 site-loader 的策略，可在站点初始化脚本中执行下例一次，再加载加载器。将 VERSION 替换为当前发布的三段式版本号，并核对完整 CDN 地址与发布清单一致。
+
+~~~js
+if (window.trustedTypes) {
+  const allowed = new Set([
+    'https://cdn.jsdelivr.net/gh/biss2006/assist@vVERSION/dist/assist-entry.min.js',
+    location.origin + '/assets/assist-entry.min.js'
+  ])
+  const scriptURLPolicy = trustedTypes.createPolicy('site-loader', {
+    createScriptURL(url) {
+      if (!allowed.has(url)) throw new TypeError('Unexpected script URL')
+      return url
+    }
+  })
+  window.AssistOptions = { ...window.AssistOptions, scriptURLPolicy }
+}
+~~~
+
+加载器通过 window.AssistOptions.scriptURLPolicy 请求受信任的脚本地址。请保留 SRI 校验，避免使用接受任意地址的默认策略。若站点不允许创建策略，请使用静态入口。
 
 ## 上线检查
 

@@ -1,3 +1,4 @@
+import { el } from './dom.js'
 import css from './panel.css'
 
 const icons = {
@@ -18,65 +19,61 @@ const icons = {
   reset: 'M3 11a9 9 0 1 1 2 7M3 4v7h7',
   open: 'M3 6h18M3 12h18M3 18h12'
 }
+
+function icon(d) {
+  return el('svg', {'aria-hidden':true,viewBox:'0 0 24 24'}, el('path', {d}))
+}
+
 function button(id, toggle = false) {
-  return `<button type="button" data-id="${id}" ${toggle ? 'aria-pressed="false"' : ''}>
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[id]}"/></svg><span data-t="${id}"></span></button>`
+  const attrs = {type:'button','data-id':id}
+  if (toggle) attrs['aria-pressed'] = false
+  return icons[id]
+    ? el('button', attrs, icon(icons[id]), el('span', {'data-t':id}))
+    : el('button', {...attrs,'data-t':id})
 }
+
 function step(id, decrease, increase) {
-  return `<div class="step"><span data-t="${id}"></span>
-    <button type="button" data-id="${id}-" data-label="${decrease}" data-title="${decrease}">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
-    </button>
-    <output id="${id}" data-label="${id}"></output>
-    <button type="button" data-id="${id}+" data-label="${increase}" data-title="${increase}">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
-    </button></div>`
+  const adjust = (suffix, key, path) => el('button', {
+    type:'button','data-id':id + suffix,'data-label':key,'data-title':key
+  }, icon(path))
+  return el('div', {class:'step'}, el('span', {'data-t':id}),
+    adjust('-', decrease, 'M5 12h14'),
+    el('output', {id,'data-label':id}),
+    adjust('+', increase, 'M5 12h14M12 5v14'))
 }
-function movement(target) {
+
+function movement(id) {
   const buttons = ['Left','Right','Up','Down'].map(direction =>
-    `<button type="button" data-move="${direction}" data-t="go${direction}"></button>`)
-  return `<fieldset id="${target}"><legend data-t="${target}"></legend><div>${buttons.join('')}</div></fieldset>`
+    el('button', {type:'button','data-move':direction,'data-t':'go' + direction}))
+  return el('fieldset', {id}, el('legend', {'data-t':id}), el('div', {}, ...buttons))
 }
 
 export function panel(root, nonce) {
   const style = document.createElement('style')
   if (nonce) style.nonce = nonce
   style.textContent = css
-  root.innerHTML = `
-    <div id="mask" hidden></div><div id="lines" hidden></div>
-    <div id="safe">
-    <div id="caption" tabindex="0" role="region" data-label="bigtext" hidden></div>
-    <aside data-label="panel" hidden>
-      <header><strong data-title="dragPanel" data-t="panel"></strong>${button('collapse')}${button('close')}</header>
-      <section>
-        <div class="grid">${button('read')}${button('stop')}</div>
-        <div role="status" aria-atomic="true"></div>
-        <div class="playback">
-          <button type="button" data-id="previous" data-t="previous"></button>
-          <button type="button" data-id="pause" data-t="pause"></button>
-          <button type="button" data-id="next" data-t="next"></button>
-        </div>
-        <details id="speech"><summary data-t="speechSettings"></summary>
-          <select id="voice" data-label="voice"></select>
-          <button type="button" data-id="follow" aria-pressed="false" data-t="follow"></button>
-        </details>
-        ${step('rate','decreaseRate','increaseRate')}
-        ${step('zoom','decreaseZoom','increaseZoom')}
-        ${step('font','decreaseFont','increaseFont')}
-        <div class="tools">
-        ${['hover','bigtext','mask','pointer','cursor','spacing','contrast','links','motion','left']
-          .map(id => button(id,true)).join('')}
-        </div>
-        <details id="custom"></details>
-        <details id="position"><summary data-t="position"></summary>
-          ${movement('movePanel')}${movement('moveButton')}
-        </details>
-        <label><span data-t="language"></span>
-          <select id="locale"><option value="auto" data-t="automatic"></option></select>
-        </label>
-      </section>
-      <footer>${button('reset')}</footer>
-    </aside>
-    ${button('open')}</div>`
-  root.prepend(style)
+  const tools = ['hover','bigtext','mask','pointer','cursor','spacing','contrast','links','motion','left']
+  const section = el('section', {},
+    el('div', {class:'grid'}, button('read'), button('stop')),
+    el('div', {role:'status','aria-atomic':true}),
+    el('div', {class:'playback'}, button('previous'), button('pause'), button('next')),
+    el('details', {id:'speech'}, el('summary', {'data-t':'speechSettings'}),
+      el('select', {id:'voice','data-label':'voice'}), button('follow', true)),
+    step('rate','decreaseRate','increaseRate'),
+    step('zoom','decreaseZoom','increaseZoom'),
+    step('font','decreaseFont','increaseFont'),
+    el('div', {class:'tools'}, ...tools.map(id => button(id,true))),
+    el('details', {id:'custom'}),
+    el('details', {id:'position'}, el('summary', {'data-t':'position'}),
+      movement('movePanel'), movement('moveButton')),
+    el('label', {}, el('span', {'data-t':'language'}),
+      el('select', {id:'locale'}, el('option', {value:'auto','data-t':'automatic'}))))
+  const aside = el('aside', {'data-label':'panel',hidden:''},
+    el('header', {}, el('strong', {'data-title':'dragPanel','data-t':'panel'}),
+      button('collapse'), button('close')),
+    section, el('footer', {}, button('reset')))
+  root.append(style, el('div', {id:'mask',hidden:''}), el('div', {id:'lines',hidden:''}),
+    el('div', {id:'safe'},
+      el('div', {id:'caption',tabindex:0,role:'region','data-label':'bigtext',hidden:''}),
+      aside, button('open')))
 }

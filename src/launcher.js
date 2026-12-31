@@ -1,3 +1,5 @@
+import { el } from './dom.js'
+
 // Keep docking separate from reading preferences so exiting doesn't move the button.
 export function launcher(app) {
   const button = app.root.querySelector('[data-id=open]')
@@ -9,10 +11,10 @@ export function launcher(app) {
   button.className = 'launcher'
   button.dataset.label = 'launcher'
   button.dataset.title = 'moveLauncher'
-  button.innerHTML = `<svg aria-hidden="true" viewBox="0 0 32 32">
-    <circle cx="16" cy="6" r="3.5" fill="currentColor" stroke="none"/>
-    <path d="M5 11Q16 15 27 11M16 14V19M10 28L16 19L22 28" stroke-width="3.5"/>
-  </svg>`
+  button.replaceChildren(el('svg', {'aria-hidden':true,viewBox:'0 0 32 32'},
+    el('circle', {cx:16,cy:6,r:3.5,fill:'currentColor',stroke:'none'}),
+    el('path', {d:'M5 11Q16 15 27 11M16 14V19M10 28L16 19L22 28','stroke-width':3.5})
+  ))
 
   const key = app.config.namespace + ':launcher'
   let left = false, ratio = .65

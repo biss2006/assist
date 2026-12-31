@@ -980,3 +980,98 @@ test('loader propagates a response nonce through strict CSP and local fallback',
     AssistEntry.style.nonce, AssistEntry.fonts.sheet.nonce, window.violations
   ]),[nonce,nonce,nonce,nonce,[]])
 })
+
+test('preserving the host during a body swap rebinds reading and font state', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await press(p,'font+')
+  await press(p,'read')
+  await p.evaluate(() => {
+    const next = document.createElement('body')
+    next.innerHTML = '<div data-assist-open>Open</div><main><p>New article</p></main>'
+    next.append(AssistEntry.host)
+    document.body.replaceWith(next)
+  })
+  await p.waitForFunction(() => document.querySelector('[data-assist-open]').getAttribute('role') === 'button')
+  assert.equal(await p.evaluate(() => AssistEntry.reader.queue),null)
+  await p.locator('main').evaluate(el => el.insertAdjacentHTML('beforeend','<p id="new" style="font-size:20px">Next</p>'))
+  await p.waitForFunction(() => getComputedStyle(document.getElementById('new')).fontSize === '22px')
+  assert.equal(await p.locator('#wza-assist').count(),1)
+})
+
+test('failed mount rolls back styles and allows a clean retry', async t => {
+  const p = await demo(t)
+  await p.evaluate(() => AssistEntry.destroy())
+  await p.addScriptTag({path:resolve('dist/assist.min.js')})
+  const result = await p.evaluate(() => {
+    const count = () => document.head.querySelectorAll('style').length
+    const before = count()
+    const original = Element.prototype.attachShadow
+    let error
+    try {
+      Element.prototype.attachShadow = () => { throw Error('mount failed') }
+      new AssistEntry()
+    } catch (e) { error = e.message }
+    finally { Element.prototype.attachShadow = original }
+    const leaked = count() !== before || !!document.getElementById('wza-assist')
+    const retry = new AssistEntry()
+    const alive = retry.host.isConnected
+    retry.destroy()
+    return [error,leaked,alive,count() === before]
+  })
+  assert.deepEqual(result,['mount failed',false,true,true])
+})
+
+test('host theme variables and RTL layout do not override toolbar controls', async t => {
+  const p = await demo(t)
+  await p.addStyleTag({content:'#wza-assist{--ink:red!important;--sea:red!important;--edge:90px!important;direction:rtl!important;display:none!important}'})
+  assert.equal(await p.locator('header').last().evaluate(el => getComputedStyle(el).direction),'ltr')
+  assert.equal(await p.locator('[data-id=read]').evaluate(el => getComputedStyle(el).backgroundColor),'rgb(0, 103, 98)')
+  assert.equal((await p.locator('aside').boundingBox()).y,14)
+})
+
+test('Trusted Types enforcement supports direct scripts without policies and a restricted loader', {
+  skip:browserName !== 'chromium'
+}, async t => {
+  const file = 'assist-entry.min.js'
+  const data = (await manifest()).files[file]
+  for (const mode of ['direct','constructor','fallback']) {
+    const p = await browser.newPage()
+    t.after(() => p.close())
+    const fallback = mode === 'fallback'
+    const policy = fallback ? 'site-loader' : "'none'"
+    const setup = fallback ? `<script>
+      window.AssistOptions = {scriptURLPolicy:trustedTypes.createPolicy('site-loader',{
+        createScriptURL(url) {
+          if (!['${data.url}',location.origin + '/assets/${file}'].includes(url)) throw Error('Unexpected script')
+          return url
+        }
+      })}
+    </script>` : ''
+    const path = fallback ? '/loader.js' : mode === 'constructor' ? '/assist.js' : '/assets/' + file
+    await p.addInitScript(() => {
+      window.violations = []
+      document.addEventListener('securitypolicyviolation',e => violations.push(e.effectiveDirective))
+    })
+    await p.route('**/*',route => {
+      const url = route.request().url()
+      if (url === 'https://site.test/') return route.fulfill({
+        contentType:'text/html',
+        headers:{'content-security-policy':"require-trusted-types-for 'script'; trusted-types " + policy},
+        body:'<main>Article</main>' + setup + '<script src="' + path + '"></script>'
+      })
+      if (url === 'https://site.test/loader.js') return route.fulfill({contentType:'application/javascript',body:loader(file,data.integrity)})
+      if (url === 'https://site.test/assets/' + file || url === 'https://site.test/assist.js') {
+        return route.fulfill({contentType:'application/javascript',path:'dist/' + (mode === 'constructor' ? 'assist.js' : file)})
+      }
+      return route.abort()
+    })
+    await p.goto('https://site.test/')
+    if (mode === 'constructor') await p.evaluate(() => new AssistEntry().show())
+    else await p.locator('.launcher').click({timeout:5000})
+    await p.locator('#locale').selectOption('en')
+    assert.equal(await p.locator('[data-id=read]').isVisible(),true)
+    assert.deepEqual(await p.evaluate(() => violations),[])
+    await p.close()
+  }
+})

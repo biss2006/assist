@@ -71,7 +71,7 @@ window.AssistOptions = {
 
 - shortcuts 默认开启，设为 false 禁用全局 Esc 和 Alt + Shift + A。
 - disabled 可列出 read（含指读）、hover、bigtext、zoom、font、contrast、mask、pointer、spacing、cursor、motion、links、left。仅用于界面功能配置。
-- 使用 CSP 时可传入服务端当次响应生成的 nonce。默认读取当前脚本的 nonce，需与 style-src 匹配。光标需允许 data: 图片。未适配强制 Trusted Types。
+- 使用 CSP 时可传入服务端当次响应生成的 nonce。默认读取当前脚本的 nonce，需与 style-src 匹配。光标需允许 data: 图片。面板使用 DOM API 创建控件。强制 Trusted Types 时请参阅[接入说明](docs/integration.zh-CN.md#trusted-types)。
 - 页面缩放按 body 的直接子元素设置。固定浮层可在对应直接子元素加 data-assist-no-zoom。dialog、模态对话框和 .el-overlay 默认跳过，嵌套在缩放容器内的元素仍会受父级影响。
 - URL 变化会停止朗读并清空字幕。URL 不变的视图切换可在路由钩子调用实例的 routeChanged()。卸载时仍需调用 destroy()。
 

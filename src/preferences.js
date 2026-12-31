@@ -1,3 +1,5 @@
+import { el } from './dom.js'
+
 export const palettes = {
   dark: ['#000','#fff'],
   yellow: ['#000','#ffed69'],
@@ -16,13 +18,19 @@ export const ranges = {
 export function preferences(app) {
   const root = app.root
   const group = root.querySelector('#custom')
-  group.innerHTML = `<summary data-t="displaySettings"></summary>
-    <label><span data-t="palette"></span><select name="palette">${Object.keys(palettes).map(key =>
-      `<option value="${key}" data-t="${key}"></option>`).join('')}</select></label>
-    ${Object.entries(ranges).map(([key,[min,max,step]]) =>
-      `<label><span data-t="${key}"></span><span class="value" aria-hidden="true"></span><input type="range" name="${key}" min="${min}" max="${max}" step="${step}"></label>`).join('')}
-    <label><span data-t="captionTop"></span><select name="captionTop"><option value="false" data-t="bottom"></option><option value="true" data-t="top"></option></select></label>
-    <label><span data-t="captionLight"></span><select name="captionLight"><option value="false" data-t="navy"></option><option value="true" data-t="light"></option></select></label>`
+  const select = (name, options) => el('label', {},
+    el('span', {'data-t':name}),
+    el('select', {name}, ...Object.entries(options).map(([value,key]) =>
+      el('option', {value,'data-t':key}))))
+  group.append(
+    el('summary', {'data-t':'displaySettings'}),
+    select('palette', Object.fromEntries(Object.keys(palettes).map(key => [key,key]))),
+    ...Object.entries(ranges).map(([name,[min,max,step]]) => el('label', {},
+      el('span', {'data-t':name}), el('span', {class:'value','aria-hidden':true}),
+      el('input', {type:'range',name,min,max,step}))),
+    select('captionTop', {false:'bottom',true:'top'}),
+    select('captionLight', {false:'navy',true:'light'})
+  )
   app.on(group, 'input', e => {
     const {name,value} = e.target
     const s = app.state

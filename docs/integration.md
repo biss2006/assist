@@ -307,7 +307,31 @@ For nonce-based CSP, generate a random nonce on the server for every response. U
 <script defer nonce="{{nonce}}" src="/assets/assist-loader.js"></script>
 ~~~
 
-The loader forwards the nonce to both CDN and local scripts. The automatic entry passes it to injected styles. Use a release with the loader and deploy its matching /assets/assist-entry.min.js for fallback. Enforced Trusted Types may still block innerHTML in templates.
+The loader forwards the nonce to both CDN and local scripts. The automatic entry passes it to injected styles. Use a release with the loader and deploy its matching /assets/assist-entry.min.js for fallback.
+
+### Trusted Types
+
+The updated entry points build controls with DOM APIs. For `require-trusted-types-for 'script'; trusted-types 'none'`, include the entry directly in static HTML. Script and style directives still apply. This guidance does not apply to the older v0.2.0 bundles.
+
+Only the optional assist-loader.js sets dynamic script URLs. If your CSP permits a policy named site-loader, run this once in your site initialization script before the loader. Replace VERSION with the three-part release number and check the exact URL against the release manifest.
+
+~~~js
+if (window.trustedTypes) {
+  const allowed = new Set([
+    'https://cdn.jsdelivr.net/gh/biss2006/assist@vVERSION/dist/assist-entry.min.js',
+    location.origin + '/assets/assist-entry.min.js'
+  ])
+  const scriptURLPolicy = trustedTypes.createPolicy('site-loader', {
+    createScriptURL(url) {
+      if (!allowed.has(url)) throw new TypeError('Unexpected script URL')
+      return url
+    }
+  })
+  window.AssistOptions = { ...window.AssistOptions, scriptURLPolicy }
+}
+~~~
+
+The loader uses window.AssistOptions.scriptURLPolicy to request trusted script URLs. Keep SRI enabled and avoid permissive default policies. Use the static entry when policy creation is prohibited.
 
 ## Launch checklist
 

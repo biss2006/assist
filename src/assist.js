@@ -35,8 +35,15 @@ export default class Assist {
       publish: (key, value) => listeners.get(key)?.forEach(fn => fn(value))
     }
     this.resetAction = () => this.reset()
-    if (document.body) this.mount()
-    else this.on(document, 'DOMContentLoaded', () => this.mount())
+    const mount = () => {
+      try { this.mount() }
+      catch (error) {
+        this.destroy()
+        throw error
+      }
+    }
+    if (document.body) mount()
+    else this.on(document, 'DOMContentLoaded', mount)
   }
 
   on(target, type, fn) {
