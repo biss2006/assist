@@ -8,10 +8,14 @@ import { readFile } from 'node:fs/promises'
 
 const license = await readFile(new URL('./node_modules/i18next/LICENSE', import.meta.url), 'utf8')
 
+const banner = '/*! Assist | MIT | https://github.com/biss2006/assist */\n/*! ' + license + ' */'
+
 export default ['assist', 'assist-entry'].map(name => ({
   input: `src/${name}.js`,
-  output: { dir: 'dist', format: 'umd', name: 'AssistEntry',
-    banner: '/*! Assist | MIT | https://github.com/biss2006/assist */\n/*! ' + license + ' */' },
+  output: [
+    { dir: 'dist', format: 'umd', name: 'AssistEntry', banner },
+    ...(name === 'assist' ? [{ file: 'dist/assist.mjs', format: 'es', banner }] : [])
+  ],
   plugins: [
     nodeResolve({ browser:true }),
     {
@@ -38,7 +42,8 @@ export default ['assist', 'assist-entry'].map(name => ({
     },
     process.env.ENV !== 'development' && {
       name: 'minified-copy',
-      async generateBundle(_, bundle) {
+      async generateBundle({ format }, bundle) {
+        if (format !== 'umd') return
         for (const chunk of Object.values(bundle)) {
           if (chunk.type !== 'chunk') continue
           const { code } = await minify(chunk.code, {

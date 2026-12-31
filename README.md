@@ -22,6 +22,20 @@ Add this to the shared layout to mount the floating button automatically. Use on
 
 jsDelivr serves files from the Git tag. Update the URL and integrity together. Avoid pairing a fixed hash with @latest or a branch. For [releases](https://github.com/biss2006/assist/releases) with minified assets, copy the snippet in the release notes.
 
+### ESM and TypeScript (local preview)
+
+The package is not published on npm yet. [Install a local tarball](DEVELOPER.md#local-package) first. Importing creates no UI. Call this function on the client and run its returned cleanup function on unmount. Provide an element with ID `article` or omit `content` for automatic detection. Use only one entry per page.
+
+~~~ts
+import Assist, { type AssistOptions } from '@biss2006/assist'
+
+export function mountToolbar() {
+  const options: AssistOptions = { locale: 'auto', content: '#article' }
+  const toolbar = new Assist(options)
+  return () => toolbar.destroy()
+}
+~~~
+
 ### Self-hosting
 
 Copy [assist-entry.js](dist/assist-entry.js) to your site’s `/assets/` directory and add this line to your shared layout.
