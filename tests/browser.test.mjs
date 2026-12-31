@@ -408,6 +408,7 @@ test('font scaling tracks text node edits without rescanning for counter updates
     const refresh = fonts.refresh.bind(fonts)
     fonts.refresh = () => { count++; refresh() }
     el.firstChild.data = '2'
+    el.textContent = '3'
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     return count
   })
@@ -845,10 +846,43 @@ test('minified constructor stays idle during large article updates', async t => 
     app.action('font+')
     const scaleMs = performance.now() - begin
     const marked = app.fonts.marked.length
+    const writes = new MutationObserver(() => {})
+    writes.observe(article, {subtree:true, attributes:true, attributeFilter:[app.fonts.attr]})
+    const repeatStart = performance.now()
+    for (let i = 0; i < 5; i++) app.action('font+')
+    const repeatMs = performance.now() - repeatStart
+    const mutations = writes.takeRecords().length
+    writes.disconnect()
     app.destroy()
-    return {mountMs, scaleMs, idle, marked}
+    return {mountMs, scaleMs, repeatMs, mutations, idle, marked}
   })
   console.log(browserName, '5000 paragraphs', result)
   assert.equal(result.idle,0)
   assert.equal(result.marked,5000)
+  assert.equal(result.mutations,0)
+})
+
+test('repeated scaling remeasures nested text and only cleans up owned markers', async t => {
+  const p = await demo(t)
+  const result = await p.evaluate(async () => {
+    const app = AssistEntry
+    const attr = app.fonts.attr
+    const main = document.querySelector('main')
+    main.innerHTML = '<p style="font-size:20px">Outer<span style="font-size:0.5em">Inner</span></p><p>Site</p>'
+    const outer = main.firstChild, inner = outer.lastChild, site = main.lastChild
+    site.setAttribute(attr, 'site')
+    app.action('font+')
+    outer.style.fontSize = '30px'
+    app.action('font+')
+    const sizes = [outer,inner].map(el => parseFloat(getComputedStyle(el).fontSize))
+    outer.textContent = ' '
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const cleared = [outer,inner].every(el => !el.hasAttribute(attr))
+    outer.textContent = 'New'
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const restored = parseFloat(getComputedStyle(outer).fontSize)
+    app.close()
+    return {sizes,cleared,restored,site:site.getAttribute(attr),remaining:outer.hasAttribute(attr)}
+  })
+  assert.deepEqual(result,{sizes:[36,18],cleared:true,restored:36,site:'site',remaining:false})
 })

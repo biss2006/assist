@@ -3395,6 +3395,10 @@ SOFTWARE.
 
   const fontTargets = 'p,li,td,dd,blockquote,label,button,a,span,h1,h2,h3,h4,h5,h6,div,summary,pre';
 
+  function textOnly(nodes) {
+    return !nodes.length || (nodes.length === 1 && nodes[0].nodeType === Node.TEXT_NODE)
+  }
+
   function hasText(el) {
     for (let child = el.firstChild; child; child = child.nextSibling) {
       if (child.nodeType === Node.TEXT_NODE && child.data.trim()) return true
@@ -3412,8 +3416,9 @@ SOFTWARE.
         if (this.frame) return
         for (const record of records) {
           // Updating a counter in place needs no new baseline unless text appears or disappears.
-          if (record.type === 'characterData') {
-            const el = record.target.parentElement;
+          const direct = record.type === 'characterData';
+          if (direct || (textOnly(record.addedNodes) && textOnly(record.removedNodes))) {
+            const el = direct ? record.target.parentElement : record.target;
             if (!el?.matches(fontTargets) || el.hasAttribute(this.attr) === hasText(el)) continue
           }
           this.frame = requestAnimationFrame(() => this.refresh());
@@ -3434,20 +3439,29 @@ SOFTWARE.
       this.frame = 0;
       this.observer.disconnect();
       this.sheet.remove();
-      for (const el of this.marked) el.removeAttribute(this.attr);
+      if (this.scale === 1) {
+        for (const el of this.marked) el.removeAttribute(this.attr);
+        this.marked = [];
+        return
+      }
+      // Disabling our sheet restores the underlying sizes. Keep unchanged markers
+      // in place so host observers don't receive two mutations per paragraph.
+      const stale = new Set(this.marked);
       this.marked = [];
-      if (this.scale === 1) return
       const sizes = new Map();
       for (const el of document.body.querySelectorAll(fontTargets)) {
-        if (el.hasAttribute(this.attr) || !hasText(el)) continue
+        if (!hasText(el)) continue
+        const owned = stale.delete(el);
+        if (!owned && el.hasAttribute(this.attr)) continue
         const size = parseFloat(getComputedStyle(el).fontSize);
         if (!sizes.has(size)) sizes.set(size, []);
         sizes.get(size).push(el);
       }
+      for (const el of stale) el.removeAttribute(this.attr);
       const rules = [];
       for (const [size, elements] of sizes) {
         for (const el of elements) {
-          el.setAttribute(this.attr, size);
+          if (el.getAttribute(this.attr) !== String(size)) el.setAttribute(this.attr, size);
           this.marked.push(el);
         }
         rules.push(`[${this.attr}="${size}"]{font-size:${size * this.scale}px!important}`);
