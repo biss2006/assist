@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "rollup --config --watch --environment ENV:development",
+    "docs:cdn": "pnpm build && node scripts/sync-readme.mjs",
     "build": "rollup --config",
     "test": "pnpm build && node --test tests/*.test.mjs",
     "test:firefox": "pnpm build && node --import ./tests/firefox.mjs --test tests/browser.test.mjs",

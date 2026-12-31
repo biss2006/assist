@@ -63,7 +63,7 @@ Assist operates on the rendered DOM. Static, server-rendered and client-rendered
 | [Initialization](../src/assist-entry.js) | Waits for the body if needed. Repeated execution reuses the current instance. | Configure before the first load. |
 | [Mounting](../src/assist.js) | Adds a host to body and places the controls in Shadow DOM. | Theme selectors generally cannot target internal buttons. Enhancements still affect site content. |
 | [Visual controls](../src/effects.js) | Adds styles to head. Zoom affects direct children of body. Font scaling uses original computed sizes. | Test both controls. Structural changes can trigger a new font measurement pass. |
-| [Speech](../src/reader.js) | Traverses content on demand and tracks ranges for highlighting. Uses local voices matching the selected language. | Speech, highlights and captions have different browser requirements. The speech queue is shared. |
+| [Speech](../src/reader.js) | Indexes article blocks at playback start and builds sentence ranges on demand. Uses local voices matching the content language. | Speech, highlights and captions have different browser requirements. The speech queue is shared. |
 | [Recovery](../src/navigation.js) | Observes direct children of html, head and body to restore removed hosts or styles. | Same-document swaps preserve subscriptions and settings. Destroying the instance disables recovery. |
 
 ### Navigation
@@ -113,6 +113,8 @@ Automatic mode skips nav, aside, navigation and complementary roles, #comments, 
 | data-assist-no-zoom | Exclude a direct body child from page zoom | Does not cancel ancestor zoom or other display adjustments |
 
 The site remains responsible for authorization and redaction. Use fictional data when testing private areas to avoid exposing personal details in logs or screenshots.
+
+Speech, selections, hover and captions skip inert subtrees, closed dialogs and collapsed details content. Only the first direct summary and its contents remain available in closed details. Nodes are rechecked before the next utterance. Mark sensitive regions before playback because a sentence already sent to the local voice cannot be recalled.
 
 ## Frameworks
 
@@ -248,6 +250,12 @@ Automatic mode follows html lang and falls back to navigator.language if the att
 
 The panel language selector overrides automatic detection for the current instance. A full reload reads the initial configuration again. For persistent choices, supply the site’s saved locale at startup. An actual language change stops speech, clears captions and refreshes local voices while preserving display preferences. Assist does not translate site content or change the document language.
 
+Article reading, selection and hover split at language changes using the nearest `lang`, including the document root. Missing, empty or invalid tags fall back to the interface language. No language guessing is performed. A preferred local voice applies only to its language. Otherwise Assist tries the exact locale, then the same language. Playback stops if no matching local voice is available. For example:
+
+~~~html
+<p lang="zh-CN">欢迎阅读。<span lang="en-GB">Welcome.</span></p>
+~~~
+
 Run this after automatic initialization, or call the same methods on your manual instance.
 
 ~~~js
@@ -284,6 +292,13 @@ openState stays true while minimized. zoomState reports the zoom multiplier. big
 | showTag() | Hide the launcher and follow same-origin HTTP(S) assist-href destinations from site triggers. Load Assist on the destination too |
 
 Local storage holds preferences under the namespace and launcher position under `<namespace>:launcher`. Blocked storage limits settings to the current page. Protocol, host and port must match to share storage.
+
+### Reading position and privacy
+
+- Article playback indexes readable blocks at the start. Headings, paragraphs, list items and line breaks can start a block. Inline language changes only split utterances. Restart playback after edits to rebuild the index. An ordinal can point to different content after reordering.
+- Read from the first visible paragraph starts at the beginning of the first article block intersecting the viewport. A message appears if no block is visible. Jumps start at the target paragraph. Selection and hover reading bypass paragraph navigation.
+- Remembering progress requires explicit opt-in. Each namespace has one sessionStorage entry named `<namespace>:bookmark` with a SHA-256 digest of the full URL (including query and hash) and a zero-based paragraph index. The digest distinguishes pages and does not guarantee anonymity. No raw URLs, article text or selections are stored.
+- Exiting the toolbar keeps the enabled bookmark. Finishing clears the position. Resetting or turning memory off removes the record. Navigation never starts speech automatically. Saving requires a secure context and session storage. Reading remains available if storage fails.
 
 ### Mobile screens and fixed navigation
 
@@ -372,7 +387,7 @@ console.table({
   markedArticles: document.querySelectorAll('[data-assist-content]').length,
   matchingLocalVoices: window.speechSynthesis?.getVoices()
     .filter(v => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] ===
-      window.AssistEntry?.locale?.split('-')[0]).length
+      (document.documentElement.lang || window.AssistEntry?.locale)?.toLowerCase().split(/[-_]/)[0]).length
 })
 ~~~
 

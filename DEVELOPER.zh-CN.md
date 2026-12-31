@@ -44,7 +44,7 @@ namespace 必须以英文字母开头，仅包含字母、数字、下划线、�
 | destroy() | 移除面板、页面样式和监听，停止朗读，保留偏好 |
 | message.subscribe(key, fn) | 监听变化，返回取消订阅函数 |
 | message.unsubscribe(key, fn) | 取消指定订阅，省略 fn 清除此事件的全部订阅 |
-| setLocale(tag) | 切换界面和语音语言，传入 `auto` 恢复自动选择 |
+| setLocale(tag) | 切换界面与未标注文本的默认朗读语言，传入 `auto` 恢复自动选择 |
 | routeChanged() | 停止朗读并清空旧字幕 |
 | showTag() | 当前页作为跳转页，点击入口时打开同源的 assist-href 目标 |
 
@@ -78,7 +78,7 @@ window.AssistOptions = {
 ## 本地发布
 
 1. 执行 `pnpm install --frozen-lockfile` 和 `pnpm exec playwright install chromium firefox webkit`。
-2. 更新 package.json 的三段式版本号，执行 `pnpm run test:firefox` 和 `pnpm run test:webkit` 复测。
+2. 更新 package.json 的三段式版本号，执行 `pnpm run test:firefox` 和 `pnpm run test:webkit` 复测。 更新版本号后执行 `pnpm run docs:cdn`，将两份 README 和 dist 一起提交。已有本地标签时脚本读取该标签中的文件，新版本使用本地构建。发布前会校验示例。
 3. 执行 `pnpm run release:local`。构建及 Chromium 回归测试完成后，在 release/v版本号/ 生成两个入口的普通版与压缩版、assist-loader.js 和 manifest.json。重复执行将覆盖相同版本的本地文件。
 4. 选择一个入口复制到自己的静态目录。manifest.json 包含字节数和 SHA-384 完整性值，供核对部署文件。使用 SRI 时将对应的 integrity 值填入 script 标签，跨域使用还需配置 CORS。
 
@@ -118,12 +118,12 @@ npm test
 
 ## 新增语言包
 
-运行时使用 i18next，资源随两个 UMD 入口各自打包。业务模块使用英文语义键。站点正文、系统提供的声音名称和测试样例不属于工具条翻译内容。
+Rollup 在构建时通过 i18next 解析扁平的静态语言资源。两个 UMD 入口各自包含编译后的字典，运行时按键查找并回退至中文。新增带插值或复数规则的消息前需要扩展构建和运行时，并补充测试。业务模块使用英文语义键。站点正文、系统提供的声音名称和测试样例不属于工具条翻译内容。
 
 1. 复制 [en.json](src/locales/en.json) 为对应 BCP 47 标签的 JSON 文件，例如 fr.json。保留所有键名，翻译值。languageName 使用该语言自己的名称，便于用户识别。
 2. 在 [src/i18n.js](src/i18n.js) 导入并注册到 resources。优先完整标签匹配，再按主语言匹配，最后回退到 zh-CN。语言菜单由注册表生成。工具条只在本地寻找匹配语种的声音。
 3. 新增界面文案时同时更新所有语言包。模板用 data-t、data-label、data-title 分别指定文本、aria-label 和 title。翻译通过 textContent 或属性写入，避免将翻译当成 HTML。动态提示使用实例的 t(key)，朗读模块只上报键名。
-4. 执行 pnpm test。资源测试检查键名、键集合和空值。再用目标语言检查 320px 窄屏、键盘焦点、辅助名称、语音缺失提示和实际设备发音。运行 pnpm build 后同时提交 dist 两份产物。
+4. 执行 pnpm test。资源测试检查键名、键集合和空值。再用目标语言检查 320px 窄屏、键盘焦点、辅助名称、语音缺失提示和实际设备发音。运行 pnpm build 后同时提交 dist 四份产物。
 
 当前内置语言采用从左到右的布局。添加从右到左的语言还需适配方向、停靠和焦点顺序。
 

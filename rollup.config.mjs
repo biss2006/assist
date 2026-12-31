@@ -1,3 +1,4 @@
+import { createInstance } from 'i18next'
 import { minify } from 'terser'
 import { minify as minifyCSS } from 'csso'
 import json from '@rollup/plugin-json'
@@ -13,6 +14,18 @@ export default ['assist', 'assist-entry'].map(name => ({
     banner: '/*! Assist | MIT | https://github.com/biss2006/assist */\n/*! ' + license + ' */' },
   plugins: [
     nodeResolve({ browser:true }),
+    {
+      name: 'compile-static-translations',
+      transform(source, id) {
+        const locale = id.replaceAll('\\','/').match(/\/src\/locales\/([^/]+)\.json$/)?.[1]
+        if (!locale) return
+        const translation = JSON.parse(source)
+        const i18n = createInstance()
+        i18n.init({ lng:locale, resources:{[locale]:{translation}}, fallbackLng:false, initAsync:false })
+        const messages = Object.fromEntries(Object.keys(translation).map(key => [key,i18n.t(key)]))
+        return JSON.stringify(messages)
+      }
+    },
     json({ namedExports:false, indent:'  ' }),
     {
       name: 'inline-css',

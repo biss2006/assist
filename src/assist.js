@@ -2,7 +2,8 @@ import { locales, resolveLocale, translator, translatePanel } from './i18n.js'
 import { navigation } from './navigation.js'
 import { launcher } from './launcher.js'
 import { defaults, load, save } from './settings.js'
-import { Reader, readableText, sentences } from './reader.js'
+import { Bookmark } from './bookmark.js'
+import { Reader, readableText, article, visibleParagraph, selectedSentences } from './reader.js'
 import { effects, FontScale } from './effects.js'
 import { preferences } from './preferences.js'
 import { panel } from './panel.js'
@@ -82,8 +83,17 @@ export default class Assist {
       el.closest('label').hidden = this.disabled.has(groups[el.name])
     }
     root.querySelector('#custom').hidden = !root.querySelector('#custom label:not([hidden])')
-    this.reader = new Reader(msg => {
+    this.bookmark = new Bookmark(namespace, error => {
+      if (this.events.signal.aborted) return
+      this.syncBookmark()
+      if (error) this.status.textContent = this.t(error)
+    })
+    this.bookmark.refresh()
+    this.reader = new Reader((msg, completed) => {
+      if (completed && msg === 'finished') this.bookmark.save(null)
+      if (msg === 'speaking' && this.reader.article) this.bookmark.save(this.reader.paragraph)
       if (!this.reader.queue) this.continuous = false
+      if (msg === 'changed') this.caption.textContent = ''
       this.updatePlayback(msg)
     }, text => {
       if (this.state.bigtext && this.continuous) {
@@ -231,7 +241,6 @@ export default class Assist {
     if (changed) {
       this.stop()
       this.caption.textContent = ''
-      this.state.voice = ''
     }
     this.host.lang = locale
     this.reader.locale = locale
@@ -240,7 +249,15 @@ export default class Assist {
     if (changed) this.render()
   }
 
+  syncBookmark() {
+    const {enabled, index} = this.bookmark
+    this.root.querySelector('[data-id=remember]').setAttribute('aria-pressed', enabled)
+    this.root.querySelector('[data-id=readSaved]').setAttribute('aria-disabled', index === null)
+  }
+
   routeChanged() {
+    this.bookmark.refresh()
+    this.syncBookmark()
     if (!this.opener?.isConnected) this.opener = null
     this.stop()
     if (this.caption) this.caption.textContent = ''
@@ -279,7 +296,8 @@ export default class Assist {
     }
     this.delay = setTimeout(() => {
       if (!target.isConnected) return
-      const text = readableText(target)
+      const runs = s.hover ? [] : null
+      const text = readableText(target, runs)
       if (text && text === this.lastText) return
       this.lastText = text
       if (s.bigtext) {
@@ -287,7 +305,7 @@ export default class Assist {
         this.caption.scrollTop = 0
         this.revealFocus(document.activeElement)
       }
-      if (s.hover && text) this.reader.read(text, target)
+      if (s.hover && text) this.reader.read(text, target, runs)
     }, 160)
   }
 
@@ -304,14 +322,34 @@ export default class Assist {
         this.render()
         return this.launcher.focus()
       case 'reset': return this.reset()
+      case 'remember':
+        if (this.disabled.has('read')) return
+        this.bookmark.toggle()
+        if (this.reader.article) this.bookmark.save(this.reader.paragraph)
+        return
+      case 'previousParagraph': return this.reader.jump(-1)
+      case 'nextParagraph': return this.reader.jump(1)
+      case 'readHere':
+      case 'readSaved':
       case 'read': {
+        if (this.disabled.has('read')) return
         this.stop()
         s.hover = false
         this.update()
         const selection = window.getSelection()
         const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : null
         this.continuous = true
-        this.reader.read(sentences(this.config.content, range))
+        if (id === 'read' && range) return this.reader.read(selectedSentences(range))
+        const source = article(this.config.content)
+        let index = 0
+        if (id === 'readHere') index = visibleParagraph(source)
+        if (id === 'readSaved') index = this.bookmark.url === location.href ? this.bookmark.index : null
+        if (!source.groups[index]) {
+          this.continuous = false
+          if (id === 'readSaved') this.bookmark.save(null)
+          return this.updatePlayback(id === 'readHere' ? 'nothingVisible' : 'empty')
+        }
+        this.reader.startArticle(source,index)
         return
       }
       case 'pause': return this.reader.pause()
@@ -351,7 +389,8 @@ export default class Assist {
     root.getElementById('mask').hidden = !s.show || !s.mask
     root.getElementById('lines').hidden = !s.show || !s.pointer
     this.caption.hidden = !s.show || !s.bigtext
-    root.querySelectorAll('[aria-pressed]').forEach(el => el.setAttribute('aria-pressed', s[el.dataset.id]))
+    this.syncBookmark()
+    root.querySelectorAll('[aria-pressed]:not([data-id=remember])').forEach(el => el.setAttribute('aria-pressed', s[el.dataset.id]))
     for (const key of ['rate', 'zoom', 'font']) {
       const output = root.getElementById(key)
       const value = key === 'rate' ? s[key] + this.t('speedUnit') : Math.round(s[key] * 100) + this.t('percentUnit')
@@ -403,9 +442,26 @@ export default class Assist {
     const pause = this.root.querySelector('[data-id=pause]')
     const label = this.t(this.reader.paused ? 'resume' : 'pause')
     if (pause.textContent !== label) pause.textContent = label
-    for (const control of this.root.querySelectorAll('.playback button')) {
+    const index = this.reader.paragraph
+    const total = this.reader.article?.groups.length
+    const progress = this.root.getElementById('readingProgress')
+    progress.hidden = index == null
+    if (!progress.hidden) {
+      const meter = progress.querySelector('progress')
+      const label = this.t('paragraph') + ' ' + (index + 1) + ' / ' + total
+      if (progress.firstChild.textContent !== label) {
+        meter.max = total
+        meter.value = index + 1
+        meter.setAttribute('aria-valuetext', label)
+        progress.firstChild.textContent = label
+      }
+    }
+    for (const control of this.root.querySelectorAll('.playback button,.paragraphs button')) {
+      const id = control.dataset.id
       const unavailable = !this.reader.queue ||
-        (control.dataset.id === 'previous' && this.reader.index < 1)
+        (id === 'previous' && this.reader.index < 1) ||
+        (id === 'previousParagraph' && !(index > 0)) ||
+        (id === 'nextParagraph' && !(index + 1 < total))
       if (control.getAttribute('aria-disabled') !== String(unavailable)) {
         control.setAttribute('aria-disabled', String(unavailable))
       }
@@ -420,8 +476,9 @@ export default class Assist {
     if (this.reader) this.updatePlayback('hint')
   }
 
-  reset() {
+  reset(clearBookmark = true) {
     if (this.events.signal.aborted) return
+    if (clearBookmark && this.bookmark?.enabled) this.bookmark.toggle()
     this.stop()
     this.state = { ...defaults, show: this.state.show }
     if (this.root) this.root.querySelector('#voice').value = ''
@@ -432,7 +489,7 @@ export default class Assist {
   close() {
     if (this.events.signal.aborted) return
     this.state.show = false
-    this.reset()
+    this.reset(false)
     const target = this.opener?.isConnected ? this.opener : this.launcher
     target?.focus({ preventScroll: true })
     this.opener = null
@@ -448,6 +505,7 @@ export default class Assist {
     this.stop()
     cancelAnimationFrame(this.frame)
     this.events.abort()
+    this.bookmark?.destroy()
     this.fonts?.set(1)
     this.style?.remove()
     this.host?.remove()

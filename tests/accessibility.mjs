@@ -16,12 +16,22 @@ async function scan(locale, viewport) {
   await page.goto('https://demo.test/example/index.html')
   await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')})
   await page.evaluate(lang => AssistEntry.setLocale(lang), locale)
-  for (const state of ['launcher','panel','settings','contrast','minimized']) {
+  for (const state of ['launcher','panel','settings','reading','contrast','minimized']) {
     await page.evaluate(state => {
       const app = window.AssistEntry
       if (state === 'panel') app.show()
       if (state === 'settings') app.root.querySelectorAll('details').forEach(el => el.open = true)
-      if (state === 'contrast') app.action('contrast')
+      if (state === 'reading') {
+        speechSynthesis.getVoices = () => [{lang:'zh-CN', localService:true, name:'Test', voiceURI:'test'}]
+        window.SpeechSynthesisUtterance = class {}
+        speechSynthesis.speak = () => {}
+        app.action('read')
+        if (app.root.getElementById('readingProgress').hidden) throw Error('Missing reading progress')
+      }
+      if (state === 'contrast') {
+        app.action('stop')
+        app.action('contrast')
+      }
       if (state === 'minimized') app.action('collapse')
     }, state)
     const report = await page.evaluate(async values => {
