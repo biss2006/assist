@@ -1,6 +1,6 @@
 {
   "name": "assist",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "网站无障碍阅读工具条",
   "packageManager": "pnpm@12.31.0",
   "engines": {
