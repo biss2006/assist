@@ -8,6 +8,21 @@ A reading toolbar for websites. Visitors can listen to an article, enlarge text,
 
 ## Quick start
 
+### jsDelivr
+
+Add this to the shared layout to mount the floating button automatically. Use one entry per page. This example pins the published v0.2.0 release.
+
+~~~html
+<script defer
+  src="https://cdn.jsdelivr.net/gh/biss2006/assist@v0.2.0/dist/assist-entry.js"
+  integrity="sha384-6ef6Af1WbAunViJzPkjEbMqYcVmL2+t+hqWGfECRn3mwWGj7jXbNlpfBNN8jt+zr"
+  crossorigin="anonymous"></script>
+~~~
+
+jsDelivr serves files from the Git tag. Update the URL and integrity together. Avoid pairing a fixed hash with @latest or a branch. For [releases](https://github.com/biss2006/assist/releases) with minified assets, copy the snippet in the release notes. v0.2.0 only ships unminified bundles.
+
+### Self-hosting
+
 Copy [assist-entry.js](dist/assist-entry.js) to your site’s `/assets/` directory and add this line to your shared layout.
 
 ~~~html
@@ -23,6 +38,16 @@ Open the floating button on the right, increase **Font size**, then select **Min
 | Site navigation only | Keep the site button and set `window.AssistOptions = { floating: false }` before loading the script |
 
 The legacy `#assist-open` trigger still works. Use native buttons for dynamically inserted controls. To try the toolbar locally, open [example/index.html](example/index.html) in a checkout.
+
+### Optional local fallback
+
+When a release includes assist-loader.js and assist-entry.min.js, host both from the same release under /assets/. Set options first and load only this script.
+
+~~~html
+<script defer src="/assets/assist-loader.js"></script>
+~~~
+
+The loader requests the CDN script asynchronously. On load or integrity failure it tries the same-origin copy once with the same SHA-384 hash. Runtime exceptions do not trigger fallback. Self-host the entry directly for predictable execution order or to avoid third-party requests.
 
 ## Choose what gets read
 

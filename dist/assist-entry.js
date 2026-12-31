@@ -1,4 +1,4 @@
-/*! Assist | MIT | https://github.com/bishshi/assist */
+/*! Assist | MIT | https://github.com/biss2006/assist */
 /*! The MIT License (MIT)
 
 Copyright (c) 2011-present i18next
@@ -2843,18 +2843,21 @@ SOFTWARE.
     }
 
     function restore() {
-      if (head !== document.head || body !== document.body) watch();
+      // A router can move our host into the new body without disconnecting it
+      // by the time this observer runs. Rebind font observation in that case.
+      const changed = body !== document.body;
+      if (head !== document.head || changed) watch();
       if (!body || !head || app.events.signal.aborted) return
       const missing = !app.host.isConnected;
       const needsFonts = app.fonts.scale !== 1 && !app.fonts.sheet.isConnected;
-      if (!missing && app.style.isConnected && !needsFonts) return
-      if (missing) {
+      if (!changed && !missing && app.style.isConnected && !needsFonts) return
+      if (changed || missing) {
         app.routeChanged();
-        body.append(app.host);
+        if (missing) body.append(app.host);
         prepare();
       }
       if (!app.style.isConnected) head.append(app.style);
-      if ((missing || needsFonts) && app.fonts.scale !== 1) app.fonts.refresh();
+      if ((changed || missing || needsFonts) && app.fonts.scale !== 1) app.fonts.refresh();
     }
 
     watch();
@@ -2870,9 +2873,21 @@ SOFTWARE.
     }
   }
 
+  // Only internal element and attribute names are used here. Translations are
+  // applied separately as text, without HTML parsing or a Trusted Types policy.
+  function el(tag, attrs, ...children) {
+    const node = ['svg','circle','path'].includes(tag)
+      ? document.createElementNS('http://www.w3.org/2000/svg', tag)
+      : document.createElement(tag);
+    for (const key of Object.keys(attrs)) node.setAttribute(key, attrs[key]);
+    node.append(...children);
+    return node
+  }
+
   // Keep docking separate from reading preferences so exiting doesn't move the button.
   function launcher(app) {
     const button = app.root.querySelector('[data-id=open]');
+    const area = button.parentElement;
     const controls = app.root.getElementById('moveButton');
     controls.hidden = !app.config.floating;
     if (!app.config.floating) return button
@@ -2880,10 +2895,10 @@ SOFTWARE.
     button.className = 'launcher';
     button.dataset.label = 'launcher';
     button.dataset.title = 'moveLauncher';
-    button.innerHTML = `<svg aria-hidden="true" viewBox="0 0 32 32">
-    <circle cx="16" cy="6" r="3.5" fill="currentColor" stroke="none"/>
-    <path d="M5 11Q16 15 27 11M16 14V19M10 28L16 19L22 28" stroke-width="3.5"/>
-  </svg>`;
+    button.replaceChildren(el('svg', {'aria-hidden':true,viewBox:'0 0 32 32'},
+      el('circle', {cx:16,cy:6,r:3.5,fill:'currentColor',stroke:'none'}),
+      el('path', {d:'M5 11Q16 15 27 11M16 14V19M10 28L16 19L22 28','stroke-width':3.5})
+    ));
 
     const key = app.config.namespace + ':launcher';
     let left = false, ratio = .65;
@@ -2919,8 +2934,8 @@ SOFTWARE.
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!moved && Math.hypot(dx, dy) < 6) return
       moved = true;
-      const x = Math.max(0, Math.min(drag.left + dx, app.host.clientWidth - button.offsetWidth));
-      const y = Math.max(0, Math.min(drag.top + dy, app.host.clientHeight - button.offsetHeight));
+      const x = Math.max(0, Math.min(drag.left + dx, area.clientWidth - button.offsetWidth));
+      const y = Math.max(0, Math.min(drag.top + dy, area.clientHeight - button.offsetHeight));
       button.style.right = 'auto';
       button.style.left = x + 'px';
       button.style.top = y + 'px';
@@ -2929,8 +2944,8 @@ SOFTWARE.
       if (drag?.id !== e.pointerId) return
       drag = null;
       if (!moved) return
-      left = button.offsetLeft + button.offsetWidth / 2 < app.host.clientWidth / 2;
-      ratio = Math.min(1, button.offsetTop / Math.max(1, app.host.clientHeight - button.offsetHeight));
+      left = button.offsetLeft + button.offsetWidth / 2 < area.clientWidth / 2;
+      ratio = Math.min(1, button.offsetTop / Math.max(1, area.clientHeight - button.offsetHeight));
       dock(true);
     });
     app.on(button, 'lostpointercapture', e => {
@@ -2979,13 +2994,19 @@ SOFTWARE.
   function preferences(app) {
     const root = app.root;
     const group = root.querySelector('#custom');
-    group.innerHTML = `<summary data-t="displaySettings"></summary>
-    <label><span data-t="palette"></span><select name="palette">${Object.keys(palettes).map(key =>
-      `<option value="${key}" data-t="${key}"></option>`).join('')}</select></label>
-    ${Object.entries(ranges).map(([key,[min,max,step]]) =>
-      `<label><span data-t="${key}"></span><span class="value" aria-hidden="true"></span><input type="range" name="${key}" min="${min}" max="${max}" step="${step}"></label>`).join('')}
-    <label><span data-t="captionTop"></span><select name="captionTop"><option value="false" data-t="bottom"></option><option value="true" data-t="top"></option></select></label>
-    <label><span data-t="captionLight"></span><select name="captionLight"><option value="false" data-t="navy"></option><option value="true" data-t="light"></option></select></label>`;
+    const select = (name, options) => el('label', {},
+      el('span', {'data-t':name}),
+      el('select', {name}, ...Object.entries(options).map(([value,key]) =>
+        el('option', {value,'data-t':key}))));
+    group.append(
+      el('summary', {'data-t':'displaySettings'}),
+      select('palette', Object.fromEntries(Object.keys(palettes).map(key => [key,key]))),
+      ...Object.entries(ranges).map(([name,[min,max,step]]) => el('label', {},
+        el('span', {'data-t':name}), el('span', {class:'value','aria-hidden':true}),
+        el('input', {type:'range',name,min,max,step}))),
+      select('captionTop', {false:'bottom',true:'top'}),
+      select('captionLight', {false:'navy',true:'light'})
+    );
     app.on(group, 'input', e => {
       const {name,value} = e.target;
       const s = app.state;
@@ -3003,6 +3024,7 @@ SOFTWARE.
     });
 
     const panel = root.querySelector('aside');
+    const area = panel.parentElement;
     const handle = root.querySelector('strong');
     let drag;
     const position = () => {
@@ -3015,15 +3037,15 @@ SOFTWARE.
       }
       panel.style.right = 'auto';
       panel.style.left = 'clamp(0px,' + x + 'px,100% - ' + panel.offsetWidth + 'px)';
-      panel.style.top = Math.max(0,Math.min(y,innerHeight - panel.offsetHeight)) + 'px';
+      panel.style.top = Math.max(0,Math.min(y,area.clientHeight - panel.offsetHeight)) + 'px';
     };
     app.on(root.getElementById('movePanel'), 'click', e => {
       const direction = e.target.closest('button')?.dataset.move;
       if (!direction) return
       const dx = {Left:-32, Right:32}[direction] || 0;
       const dy = {Up:-32, Down:32}[direction] || 0;
-      app.state.x = Math.max(0, Math.min(panel.offsetLeft + dx, innerWidth - panel.offsetWidth));
-      app.state.y = Math.max(0, Math.min(panel.offsetTop + dy, innerHeight - panel.offsetHeight));
+      app.state.x = Math.max(0, Math.min(panel.offsetLeft + dx, area.clientWidth - panel.offsetWidth));
+      app.state.y = Math.max(0, Math.min(panel.offsetTop + dy, area.clientHeight - panel.offsetHeight));
       app.update();
     });
     app.on(handle, 'pointerdown', e => {
@@ -3033,8 +3055,8 @@ SOFTWARE.
     });
     app.on(handle, 'pointermove', e => {
       if (!drag || !handle.hasPointerCapture(e.pointerId)) return
-      app.state.x = Math.max(0,Math.min(e.clientX - drag.x,innerWidth - panel.offsetWidth));
-      app.state.y = Math.max(0,Math.min(e.clientY - drag.y,innerHeight - panel.offsetHeight));
+      app.state.x = Math.max(0,Math.min(e.clientX - drag.x,area.clientWidth - panel.offsetWidth));
+      app.state.y = Math.max(0,Math.min(e.clientY - drag.y,area.clientHeight - panel.offsetHeight));
       position();
     });
     app.on(handle, 'pointercancel', () => {
@@ -3050,6 +3072,7 @@ SOFTWARE.
     });
     const observer = new ResizeObserver(position);
     observer.observe(panel);
+    observer.observe(area);
     app.on(window, 'resize', position);
     app.events.signal.addEventListener('abort', () => observer.disconnect(), { once:true });
     return s => {
@@ -3395,6 +3418,10 @@ SOFTWARE.
 
   const fontTargets = 'p,li,td,dd,blockquote,label,button,a,span,h1,h2,h3,h4,h5,h6,div,summary,pre';
 
+  function textOnly(nodes) {
+    return !nodes.length || (nodes.length === 1 && nodes[0].nodeType === Node.TEXT_NODE)
+  }
+
   function hasText(el) {
     for (let child = el.firstChild; child; child = child.nextSibling) {
       if (child.nodeType === Node.TEXT_NODE && child.data.trim()) return true
@@ -3412,8 +3439,9 @@ SOFTWARE.
         if (this.frame) return
         for (const record of records) {
           // Updating a counter in place needs no new baseline unless text appears or disappears.
-          if (record.type === 'characterData') {
-            const el = record.target.parentElement;
+          const direct = record.type === 'characterData';
+          if (direct || (textOnly(record.addedNodes) && textOnly(record.removedNodes))) {
+            const el = direct ? record.target.parentElement : record.target;
             if (!el?.matches(fontTargets) || el.hasAttribute(this.attr) === hasText(el)) continue
           }
           this.frame = requestAnimationFrame(() => this.refresh());
@@ -3434,20 +3462,29 @@ SOFTWARE.
       this.frame = 0;
       this.observer.disconnect();
       this.sheet.remove();
-      for (const el of this.marked) el.removeAttribute(this.attr);
+      if (this.scale === 1) {
+        for (const el of this.marked) el.removeAttribute(this.attr);
+        this.marked = [];
+        return
+      }
+      // Disabling our sheet restores the underlying sizes. Keep unchanged markers
+      // in place so host observers don't receive two mutations per paragraph.
+      const stale = new Set(this.marked);
       this.marked = [];
-      if (this.scale === 1) return
       const sizes = new Map();
       for (const el of document.body.querySelectorAll(fontTargets)) {
-        if (el.hasAttribute(this.attr) || !hasText(el)) continue
+        if (!hasText(el)) continue
+        const owned = stale.delete(el);
+        if (!owned && el.hasAttribute(this.attr)) continue
         const size = parseFloat(getComputedStyle(el).fontSize);
         if (!sizes.has(size)) sizes.set(size, []);
         sizes.get(size).push(el);
       }
+      for (const el of stale) el.removeAttribute(this.attr);
       const rules = [];
       for (const [size, elements] of sizes) {
         for (const el of elements) {
-          el.setAttribute(this.attr, size);
+          if (el.getAttribute(this.attr) !== String(size)) el.setAttribute(this.attr, size);
           this.marked.push(el);
         }
         rules.push(`[${this.attr}="${size}"]{font-size:${size * this.scale}px!important}`);
@@ -3458,7 +3495,7 @@ SOFTWARE.
     }
   }
 
-  var css = ":host {\n  all: initial !important;\n  position: fixed !important;\n  inset: 0 !important;\n  z-index: 2147483647 !important;\n  pointer-events: none !important;\n  font: 16px/1.5 system-ui, \"Microsoft YaHei\", sans-serif !important;\n  color: #102d48 !important;\n  --ink: #102d48;\n  --sea: #006762;\n  --mist: #edf4f6;\n  --edge: 14px;\n}\n* { box-sizing: border-box }\n[hidden] { display: none !important }\naside, [data-id=open] {\n  pointer-events: auto; position: absolute; right: var(--edge); top: var(--edge);\n  border-radius: 16px; background: white; box-shadow: 0 8px 36px #102d4838;\n  border: 1px solid #b5c8d0;\n}\n:host([data-left]) :is(aside,[data-id=open]:not(.launcher)) { right: auto; left: var(--edge) }\naside {\n  width: min(352px, 100% - 2 * var(--edge)); overflow: hidden;\n  display: flex; flex-direction: column; max-height: calc(100% - 2 * var(--edge));\n}\nheader, footer, .step, button { display: flex; align-items: center }\nheader { padding: 6px 10px 6px 18px; background: var(--ink); color: white; flex-wrap: wrap }\nstrong { cursor: grab; touch-action: none; user-select: none; margin-right: auto; font-size: 19px }\nsection { overflow: auto; overscroll-behavior: contain; padding: 14px }\nbutton {\n  font: inherit; font-weight: 600; justify-content: center; gap: 6px; cursor: pointer;\n  border-radius: 9px; border: 1px solid #536b7d; background: var(--mist);\n  color: inherit; padding: 6px; min-height: 44px; min-width: 44px;\n}\nsvg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }\nheader button, footer button { background: transparent; border-color: currentColor }\n.grid,.tools { display: grid; grid-template-columns: 2fr 1fr; gap: 8px }\n.tools { grid-template-columns: repeat(2,1fr); margin-top: 12px }\n[data-id=read], [data-id=open], [aria-pressed=true] { color: white; background: var(--sea) }\n[data-id=open] { padding: 10px 15px }\n[aria-pressed=true]::after { content: '✓'; font-weight: bold }\nbutton:hover { box-shadow: inset 0 0 0 2px currentColor }\n:focus-visible { outline: 3px solid #102d48; outline-offset: 2px; box-shadow: 0 0 0 2px white; scroll-margin: 6px }\nbutton:disabled { opacity: .5; cursor: default }\nbutton[aria-disabled=true] { cursor: default; border-style: dashed; color: #465b69 }\nbutton[aria-disabled=true]:hover { box-shadow: none }\n[role=status] { color: #38536b; font-size: 14px; margin: 9px 0 }\n.step { min-height: 52px; border-top: 1px solid #d3e0e6 }\n.step span { flex: 1 }\n.step button { background: transparent }\noutput { width: 64px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums }\nfooter { border-top: 1px solid #d3e0e6; justify-content: center }\nfooter button { width: 100% }\n#custom label { display: block; padding: 6px 2px }\n#custom .value { float: right; width: auto }\n#custom input { display: block; width: 100%; min-height: 44px; accent-color: var(--sea) }\n#caption.top { top: 0; bottom: auto }\n#caption.light { background: white; color: black }\n#caption:empty { display: none }\n#caption {\n  pointer-events: auto; overscroll-behavior: contain;\n  position: absolute; bottom: 0; left: 0; width: 100%; overflow: auto; max-height: 28%;\n  background: var(--ink); color: white; text-align: center; padding: 8px 16px;\n  font-size: clamp(24px, 3vw, 42px); overflow-wrap: anywhere; border-top: 4px solid #54d8c2;\n}\n#mask { position: absolute; top: calc(var(--y,50%) - var(--height) / 2); height: var(--height); width: 100%; box-shadow: 0 0 0 150vmax rgb(6 23 42 / var(--shade)); border-block: 2px solid #54d8c2 }\n#lines::before, #lines::after { content: ''; position: absolute; background: #cf2525; outline: 1px solid white }\n#lines::before { top: var(--y,50%); width: 100%; height: 2px }\n#lines::after { left: var(--x,50%); height: 100%; width: 2px }\n@media (max-width: 480px) {\n  :host { --edge: 6px }\n  section { padding: 10px }\n  button { gap: 4px; font-size: 15px }\n  aside { max-height: calc(100% - 12px) }\n  .step { min-height: 46px }\n}\n\n.playback { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px }\nsummary { padding: 10px 0; cursor: pointer; font-weight: 600 }\nselect, details button { width: 100%; font: inherit; min-height: 44px; margin-bottom: 8px }\nselect { border: 1px solid #536b7d; color: var(--ink); background: white; border-radius: 6px }\n\n[data-id=open].launcher {\n  --size: 56px;\n  width: var(--size); height: var(--size); padding: 0; border-radius: 50%;\n  top: clamp(var(--edge), (100% - var(--size)) * var(--position), 100% - var(--size) - var(--edge));\n  border: 2px solid white; box-shadow: 0 3px 12px #102d4859;\n  touch-action: none; user-select: none;\n}\n[data-id=open].launcher.dock-left { left: var(--edge); right: auto }\n.launcher svg { width: 34px; height: 34px; pointer-events: none }\n.launcher:hover { background: #004e4b }\n.launcher:active { cursor: grabbing }\n\nbutton span, .playback button, .step span { min-width: 0; overflow-wrap: anywhere }\nbutton svg { flex-shrink: 0 }\n#locale { margin-top: 4px }\n\n#position fieldset { min-width: 0; margin: 4px 0; border: 1px solid #536b7d; padding: 8px }\n#position fieldset div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }\n#position button { margin: 0; overflow-wrap: anywhere }\n#custom input { margin-inline: 0 }\n#custom .value { font-weight: bold }\nheader :focus-visible, [data-id=open]:focus-visible { outline-color: white; box-shadow: 0 0 0 6px var(--ink) }\n#caption:focus-visible { outline: 3px solid currentColor; outline-offset: -4px }\n:host([data-avoid=top]) :is([data-id=open],#caption) { top: var(--edge) !important; bottom: auto }\n:host([data-avoid=bottom]) :is([data-id=open],#caption) { top: auto !important; bottom: var(--edge) }\n\n/* Let all controls scroll together when a fixed header would consume the viewport. */\n@media (max-height: 420px) {\n  aside { display: block; overflow: auto; overscroll-behavior: contain }\n  section { overflow: visible }\n}\n@media (forced-colors: active) {\n  button, select, aside, [data-id=open], #position fieldset { border-color: ButtonText }\n  [aria-pressed=true] { border: 3px double Highlight }\n  :focus-visible, header :focus-visible, [data-id=open]:focus-visible, #caption:focus-visible { outline-color: Highlight }\n  button:disabled, button[aria-disabled=true] { opacity: 1; color: GrayText }\n}\n@media (prefers-reduced-motion: reduce) {\n  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important }\n}\n";
+  var css = ":host{all:initial!important;direction:ltr!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important;font:16px/1.5 system-ui,\"Microsoft YaHei\",sans-serif!important;color:#102d48!important}#safe{--ink:#102d48;--sea:#006762;--mist:#edf4f6;--edge:14px;container-type:size;position:absolute;inset:max(env(safe-area-inset-top,0),var(--assist-top, 0px)) max(env(safe-area-inset-right,0),var(--assist-right, 0px)) max(env(safe-area-inset-bottom,0),var(--assist-bottom, 0px)) max(env(safe-area-inset-left,0),var(--assist-left, 0px))}*{box-sizing:border-box}[hidden]{display:none!important}aside,[data-id=open]{pointer-events:auto;position:absolute;right:var(--edge);top:var(--edge);border-radius:16px;background:#fff;box-shadow:0 8px 36px #102d4838;border:1px solid #b5c8d0}:host([data-left]) :is(aside,[data-id=open]:not(.launcher)){right:auto;left:var(--edge)}aside{width:min(352px,100% - 2*var(--edge));overflow:hidden;display:flex;flex-direction:column;max-height:calc(100% - 2*var(--edge))}header,footer,.step,button{display:flex;align-items:center}header{padding:6px 10px 6px 18px;background:var(--ink);color:#fff;flex-wrap:wrap}strong{cursor:grab;touch-action:none;user-select:none;margin-right:auto;font-size:19px}section{overflow:auto;overscroll-behavior:contain;padding:14px}button{font:inherit;font-weight:600;justify-content:center;gap:6px;cursor:pointer;border-radius:9px;border:1px solid #536b7d;background:var(--mist);color:inherit;padding:6px;min-height:44px;min-width:44px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}header button,footer button{background:0 0;border-color:currentColor}.grid,.tools{display:grid;grid-template-columns:2fr 1fr;gap:8px}.tools{grid-template-columns:repeat(2,1fr);margin-top:12px}[data-id=read],[data-id=open],[aria-pressed=true]{color:#fff;background:var(--sea)}[data-id=open]{padding:10px 15px}[aria-pressed=true]::after{content:\"✓\";font-weight:700}button:hover{box-shadow:inset 0 0 0 2px currentColor}:focus-visible{outline:3px solid #102d48;outline-offset:2px;box-shadow:0 0 0 2px #fff;scroll-margin:6px}button:disabled{opacity:.5;cursor:default}button[aria-disabled=true]{cursor:default;border-style:dashed;color:#465b69}button[aria-disabled=true]:hover{box-shadow:none}[role=status]{color:#38536b;font-size:14px;margin:9px 0}.step{min-height:52px;border-top:1px solid #d3e0e6}.step span{flex:1}.step button{background:0 0}output{width:64px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}footer{border-top:1px solid #d3e0e6;justify-content:center}footer button{width:100%}#custom label{display:block;padding:6px 2px}#custom .value{float:right;width:auto}#custom input{display:block;width:100%;min-height:44px;accent-color:var(--sea)}#caption.top{top:0;bottom:auto}#caption.light{background:#fff;color:#000}#caption:empty{display:none}#caption{pointer-events:auto;overscroll-behavior:contain;position:absolute;bottom:0;left:0;width:100%;overflow:auto;max-height:28%;background:var(--ink);color:#fff;text-align:center;padding:8px 16px;font-size:clamp(24px,3vw,42px);overflow-wrap:anywhere;border-top:4px solid #54d8c2}#mask{position:absolute;top:calc(var(--y,50%) - var(--height)/2);height:var(--height);width:100%;box-shadow:0 0 0 150vmax rgb(6 23 42/var(--shade));border-block:2px solid #54d8c2}#lines::before,#lines::after{content:\"\";position:absolute;background:#cf2525;outline:1px solid #fff}#lines::before{top:var(--y,50%);width:100%;height:2px}#lines::after{left:var(--x,50%);height:100%;width:2px}@media (max-width:480px){#safe{--edge:6px}section{padding:10px}button{gap:4px;font-size:15px}aside{max-height:calc(100% - 12px)}.step{min-height:46px}}.playback{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}summary{padding:10px 0;cursor:pointer;font-weight:600}select,details button{width:100%;font:inherit;min-height:44px;margin-bottom:8px}select{border:1px solid #536b7d;color:var(--ink);background:#fff;border-radius:6px}[data-id=open].launcher{--size:56px;width:var(--size);height:var(--size);padding:0;border-radius:50%;top:clamp(var(--edge),(100% - var(--size))*var(--position),100% - var(--size) - var(--edge));border:2px solid #fff;box-shadow:0 3px 12px #102d4859;touch-action:none;user-select:none}[data-id=open].launcher.dock-left{left:var(--edge);right:auto}.launcher svg{width:34px;height:34px;pointer-events:none}.launcher:hover{background:#004e4b}.launcher:active{cursor:grabbing}button span,.playback button,.step span{min-width:0;overflow-wrap:anywhere}button svg{flex-shrink:0}#locale{margin-top:4px}#position fieldset{min-width:0;margin:4px 0;border:1px solid #536b7d;padding:8px}#position fieldset div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}#position button{margin:0;overflow-wrap:anywhere}#custom input{margin-inline:0}#custom .value{font-weight:700}header :focus-visible,[data-id=open]:focus-visible{outline-color:#fff;box-shadow:0 0 0 6px var(--ink)}#caption:focus-visible{outline:3px solid currentColor;outline-offset:-4px}:host([data-avoid=top]) :is([data-id=open],#caption){top:var(--edge)!important;bottom:auto}:host([data-avoid=bottom]) :is([data-id=open],#caption){top:auto!important;bottom:var(--edge)}@media (max-height:420px){aside{display:block;overflow:auto;overscroll-behavior:contain}section{overflow:visible}}@container (max-height: 420px){aside{display:block;overflow:auto;overscroll-behavior:contain}section{overflow:visible}}@media (prefers-color-scheme:dark){aside,select{color-scheme:dark;background:#142634;color:#eef6fa;--mist:#253e50}button,select,#position fieldset{border-color:#a4bdca}[role=status],button[aria-disabled=true]{color:#c5dbe6}:focus-visible{outline-color:#fff;box-shadow:0 0 0 2px var(--ink)}}@media (forced-colors:active){button,select,aside,[data-id=open],#position fieldset{border-color:ButtonText}[aria-pressed=true]{border:3px double Highlight}:focus-visible,header :focus-visible,[data-id=open]:focus-visible,#caption:focus-visible{outline-color:Highlight}button:disabled,button[aria-disabled=true]{opacity:1;color:GrayText}}@media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}";
 
   const icons = {
     read: 'M5 4l14 8-14 8z',
@@ -3478,66 +3515,63 @@ SOFTWARE.
     reset: 'M3 11a9 9 0 1 1 2 7M3 4v7h7',
     open: 'M3 6h18M3 12h18M3 18h12'
   };
+
+  function icon(d) {
+    return el('svg', {'aria-hidden':true,viewBox:'0 0 24 24'}, el('path', {d}))
+  }
+
   function button(id, toggle = false) {
-    return `<button type="button" data-id="${id}" ${toggle ? 'aria-pressed="false"' : ''}>
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[id]}"/></svg><span data-t="${id}"></span></button>`
+    const attrs = {type:'button','data-id':id};
+    if (toggle) attrs['aria-pressed'] = false;
+    return icons[id]
+      ? el('button', attrs, icon(icons[id]), el('span', {'data-t':id}))
+      : el('button', {...attrs,'data-t':id})
   }
+
   function step(id, decrease, increase) {
-    return `<div class="step"><span data-t="${id}"></span>
-    <button type="button" data-id="${id}-" data-label="${decrease}" data-title="${decrease}">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
-    </button>
-    <output id="${id}" data-label="${id}"></output>
-    <button type="button" data-id="${id}+" data-label="${increase}" data-title="${increase}">
-      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
-    </button></div>`
+    const adjust = (suffix, key, path) => el('button', {
+      type:'button','data-id':id + suffix,'data-label':key,'data-title':key
+    }, icon(path));
+    return el('div', {class:'step'}, el('span', {'data-t':id}),
+      adjust('-', decrease, 'M5 12h14'),
+      el('output', {id,'data-label':id}),
+      adjust('+', increase, 'M5 12h14M12 5v14'))
   }
-  function movement(target) {
+
+  function movement(id) {
     const buttons = ['Left','Right','Up','Down'].map(direction =>
-      `<button type="button" data-move="${direction}" data-t="go${direction}"></button>`);
-    return `<fieldset id="${target}"><legend data-t="${target}"></legend><div>${buttons.join('')}</div></fieldset>`
+      el('button', {type:'button','data-move':direction,'data-t':'go' + direction}));
+    return el('fieldset', {id}, el('legend', {'data-t':id}), el('div', {}, ...buttons))
   }
 
   function panel(root, nonce) {
     const style = document.createElement('style');
     if (nonce) style.nonce = nonce;
     style.textContent = css;
-    root.innerHTML = `
-    <div id="mask" hidden></div><div id="lines" hidden></div>
-    <div id="caption" tabindex="0" role="region" data-label="bigtext" hidden></div>
-    <aside data-label="panel" hidden>
-      <header><strong data-title="dragPanel" data-t="panel"></strong>${button('collapse')}${button('close')}</header>
-      <section>
-        <div class="grid">${button('read')}${button('stop')}</div>
-        <div role="status" aria-atomic="true"></div>
-        <div class="playback">
-          <button type="button" data-id="previous" data-t="previous"></button>
-          <button type="button" data-id="pause" data-t="pause"></button>
-          <button type="button" data-id="next" data-t="next"></button>
-        </div>
-        <details id="speech"><summary data-t="speechSettings"></summary>
-          <select id="voice" data-label="voice"></select>
-          <button type="button" data-id="follow" aria-pressed="false" data-t="follow"></button>
-        </details>
-        ${step('rate','decreaseRate','increaseRate')}
-        ${step('zoom','decreaseZoom','increaseZoom')}
-        ${step('font','decreaseFont','increaseFont')}
-        <div class="tools">
-        ${['hover','bigtext','mask','pointer','cursor','spacing','contrast','links','motion','left']
-          .map(id => button(id,true)).join('')}
-        </div>
-        <details id="custom"></details>
-        <details id="position"><summary data-t="position"></summary>
-          ${movement('movePanel')}${movement('moveButton')}
-        </details>
-        <label><span data-t="language"></span>
-          <select id="locale"><option value="auto" data-t="automatic"></option></select>
-        </label>
-      </section>
-      <footer>${button('reset')}</footer>
-    </aside>
-    ${button('open')}`;
-    root.prepend(style);
+    const tools = ['hover','bigtext','mask','pointer','cursor','spacing','contrast','links','motion','left'];
+    const section = el('section', {},
+      el('div', {class:'grid'}, button('read'), button('stop')),
+      el('div', {role:'status','aria-atomic':true}),
+      el('div', {class:'playback'}, button('previous'), button('pause'), button('next')),
+      el('details', {id:'speech'}, el('summary', {'data-t':'speechSettings'}),
+        el('select', {id:'voice','data-label':'voice'}), button('follow', true)),
+      step('rate','decreaseRate','increaseRate'),
+      step('zoom','decreaseZoom','increaseZoom'),
+      step('font','decreaseFont','increaseFont'),
+      el('div', {class:'tools'}, ...tools.map(id => button(id,true))),
+      el('details', {id:'custom'}),
+      el('details', {id:'position'}, el('summary', {'data-t':'position'}),
+        movement('movePanel'), movement('moveButton')),
+      el('label', {}, el('span', {'data-t':'language'}),
+        el('select', {id:'locale'}, el('option', {value:'auto','data-t':'automatic'}))));
+    const aside = el('aside', {'data-label':'panel',hidden:''},
+      el('header', {}, el('strong', {'data-title':'dragPanel','data-t':'panel'}),
+        button('collapse'), button('close')),
+      section, el('footer', {}, button('reset')));
+    root.append(style, el('div', {id:'mask',hidden:''}), el('div', {id:'lines',hidden:''}),
+      el('div', {id:'safe'},
+        el('div', {id:'caption',tabindex:0,role:'region','data-label':'bigtext',hidden:''}),
+        aside, button('open')));
   }
 
   const trigger = '#assist-open,[data-assist-open]';
@@ -3568,8 +3602,15 @@ SOFTWARE.
         publish: (key, value) => listeners.get(key)?.forEach(fn => fn(value))
       };
       this.resetAction = () => this.reset();
-      if (document.body) this.mount();
-      else this.on(document, 'DOMContentLoaded', () => this.mount());
+      const mount = () => {
+        try { this.mount(); }
+        catch (error) {
+          this.destroy();
+          throw error
+        }
+      };
+      if (document.body) mount();
+      else this.on(document, 'DOMContentLoaded', mount);
     }
 
     on(target, type, fn) {
@@ -3777,9 +3818,11 @@ SOFTWARE.
       this.host.removeAttribute('data-avoid');
       if (!target || target === this.host || !target.matches?.(':focus-visible')) return
       const rect = target.getBoundingClientRect();
-      const covers = el => {
+      const covers = (el, partial = false) => {
         if (el.hidden || !el.offsetWidth) return false
         const box = el.getBoundingClientRect();
+        if (partial) return box.left < rect.right && box.right > rect.left &&
+          box.top < rect.bottom && box.bottom > rect.top
         return box.left <= rect.left && box.right >= rect.right &&
           box.top <= rect.top && box.bottom >= rect.bottom
       };
@@ -3787,7 +3830,7 @@ SOFTWARE.
         this.collapsed = true;
         this.render();
       }
-      if (covers(this.launcher) || covers(this.caption)) {
+      if (covers(this.launcher, true) || covers(this.caption)) {
         this.host.setAttribute('data-avoid', rect.top < innerHeight / 2 ? 'bottom' : 'top');
       }
     }

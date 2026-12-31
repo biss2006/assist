@@ -1,3 +1,4 @@
+import { cdn, loader, manifest } from '../scripts/delivery.mjs'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium, firefox, webkit } from 'playwright'
@@ -49,14 +50,28 @@ async function demo(t, width = 1280) {
 for (const width of [320,375,768,1280]) {
   test('keyboard and layout ' + width, async t => {
     const page = await demo(t, width)
-    const buttons = page.locator('aside button')
-    assert.ok(await buttons.count() >= 24)
-    for (const btn of await buttons.all()) {
-      if (!await btn.isVisible()) continue
-      await btn.scrollIntoViewIfNeeded()
-      const box = await btn.boundingBox()
-      assert.ok(box.x >= 0 && box.x + box.width <= width && box.height >= 44)
-      if (await btn.isEnabled()) assert.ok(await btn.evaluate(el => el.tabIndex === 0))
+    // Measure after native, synchronous scrolling. Playwright's stability wait
+    // can stall on WebKit while waiting for animation frames between buttons.
+    const buttons = await page.locator('aside').evaluate(panel => {
+      for (const details of panel.querySelectorAll('details')) details.open = true
+      const results = []
+      for (const button of panel.querySelectorAll('button')) {
+        if (!button.getClientRects().length) continue
+        button.scrollIntoView({block:'center',behavior:'instant'})
+        const box = button.getBoundingClientRect()
+        const clip = (button.closest('section') || panel).getBoundingClientRect()
+        results.push({
+          id:button.dataset.id || button.dataset.move, height:box.height, top:box.top, bottom:box.bottom,
+          visible:box.left >= 0 && box.right <= innerWidth &&
+            box.top >= Math.max(0,clip.top) - 1 && box.bottom <= Math.min(innerHeight,clip.bottom) + 1,
+          keyboard:button.disabled || button.tabIndex === 0
+        })
+      }
+      return results
+    })
+    assert.ok(buttons.length >= 24)
+    for (const button of buttons) {
+      assert.ok(button.visible && button.height >= 44 && button.keyboard, JSON.stringify(button))
     }
     await page.keyboard.press('Escape')
     assert.ok(await page.locator('#assist-open').evaluate(el => el === document.activeElement))
@@ -407,6 +422,7 @@ test('font scaling tracks text node edits without rescanning for counter updates
     const refresh = fonts.refresh.bind(fonts)
     fonts.refresh = () => { count++; refresh() }
     el.firstChild.data = '2'
+    el.textContent = '3'
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     return count
   })
@@ -668,8 +684,14 @@ test('forced colors preserve keyboard focus and reduced motion disables toolbar 
   assert.deepEqual(result.slice(2), ['0s','none'])
 })
 
-test('toolbar text and non-text colors meet contrast thresholds', async t => {
+for (const colorScheme of ['light','dark']) test('toolbar contrast in ' + colorScheme + ' mode', async t => {
   const p = await demo(t)
+  const article = p.locator('main p').first()
+  const before = await article.evaluate(el => getComputedStyle(el).color)
+  await p.emulateMedia({colorScheme})
+  assert.equal(await article.evaluate(el => getComputedStyle(el).color),before)
+  assert.equal(await p.locator('aside').evaluate(el => getComputedStyle(el).backgroundColor),
+    colorScheme === 'dark' ? 'rgb(20, 38, 52)' : 'rgb(255, 255, 255)')
   const ratios = await p.evaluate(() => {
     function luminance(color) {
       const [r,g,b] = color.match(/\d+/g).map(n => {
@@ -686,6 +708,8 @@ test('toolbar text and non-text colors meet contrast thresholds', async t => {
     const bg = css('aside').backgroundColor
     const samples = {
       status: ratio(css('[role=status]').color,bg),
+      control: ratio(css('[data-id=stop]').color,css('[data-id=stop]').backgroundColor),
+      select: ratio(css('#locale').color,css('#locale').backgroundColor),
       symbol: ratio(css('[data-id="rate-"]').color,bg),
       border: ratio(css('#locale').borderColor,bg),
       primary: ratio(css('[data-id=read]').color,css('[data-id=read]').backgroundColor),
@@ -783,4 +807,285 @@ test('reading yields to page speech before starting and between sentences', asyn
   await press(p,'read')
   await p.evaluate(() => lastMessage.onerror())
   assert.deepEqual(await p.evaluate(() => [said.length,cancels]),[2,0])
+})
+
+test('pinned loader verifies CDN and local bytes and never retries twice', async t => {
+  const file = 'assist-entry.min.js'
+  const meta = (await manifest()).files[file]
+  for (const scenario of ['ok','offline','corrupt','both-corrupt']) {
+    const page = await browser.newPage()
+    t.after(() => page.close())
+    const requests = []
+    await page.route('**/*', route => {
+      const url = route.request().url()
+      if (url === 'https://site.test/') return route.fulfill({contentType:'text/html',body:'<main>Demo</main>'})
+      requests.push(url)
+      const remote = url === cdn + file
+      if (remote && scenario === 'offline') return route.abort()
+      const bad = scenario === 'both-corrupt' || (remote && scenario === 'corrupt')
+      return route.fulfill({
+        contentType:'application/javascript', headers:{'access-control-allow-origin':'*'},
+        ...(bad ? {body:'window.badScript = true'} : {path:'dist/' + file})
+      })
+    })
+    await page.goto('https://site.test/')
+    await page.evaluate(() => {
+      document.addEventListener('error', e => {
+        if (e.target.src?.startsWith(location.origin)) window.localFailed = true
+      }, true)
+    })
+    await page.addScriptTag({content:loader(file,meta.integrity)})
+    await page.waitForFunction(() => window.localFailed || window.AssistEntry?.host?.isConnected, null,{timeout:5000})
+    assert.deepEqual(requests, scenario === 'ok' ? [meta.url] : [meta.url,'https://site.test/assets/' + file])
+    assert.equal(await page.evaluate(() => !!window.badScript), false)
+    assert.equal(await page.locator('#wza-assist').count(), scenario === 'both-corrupt' ? 0 : 1)
+    await page.close()
+  }
+})
+
+test('minified constructor stays idle during large article updates', async t => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  await page.setContent('<main>' + '<p>Article text</p>'.repeat(5000) + '</main>')
+  await page.addScriptTag({path:resolve('dist/assist.min.js')})
+  const result = await page.evaluate(async () => {
+    const start = performance.now()
+    const app = new AssistEntry()
+    const mountMs = performance.now() - start
+    const article = document.querySelector('main')
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    await frame()
+    let refreshes = 0
+    const refresh = app.fonts.refresh.bind(app.fonts)
+    app.fonts.refresh = () => { refreshes++; refresh() }
+    for (const el of article.children) el.firstChild.data = 'Updated'
+    article.append(document.createElement('p'))
+    await frame()
+    await frame()
+    const idle = refreshes
+    app.show()
+    const begin = performance.now()
+    app.action('font+')
+    const scaleMs = performance.now() - begin
+    const marked = app.fonts.marked.length
+    const writes = new MutationObserver(() => {})
+    writes.observe(article, {subtree:true, attributes:true, attributeFilter:[app.fonts.attr]})
+    const repeatStart = performance.now()
+    for (let i = 0; i < 5; i++) app.action('font+')
+    const repeatMs = performance.now() - repeatStart
+    const mutations = writes.takeRecords().length
+    writes.disconnect()
+    app.destroy()
+    return {mountMs, scaleMs, repeatMs, mutations, idle, marked}
+  })
+  console.log(browserName, '5000 paragraphs', result)
+  assert.equal(result.idle,0)
+  assert.equal(result.marked,5000)
+  assert.equal(result.mutations,0)
+})
+
+test('repeated scaling remeasures nested text and only cleans up owned markers', async t => {
+  const p = await demo(t)
+  const result = await p.evaluate(async () => {
+    const app = AssistEntry
+    const attr = app.fonts.attr
+    const main = document.querySelector('main')
+    main.innerHTML = '<p style="font-size:20px">Outer<span style="font-size:0.5em">Inner</span></p><p>Site</p>'
+    const outer = main.firstChild, inner = outer.lastChild, site = main.lastChild
+    site.setAttribute(attr, 'site')
+    app.action('font+')
+    outer.style.fontSize = '30px'
+    app.action('font+')
+    const sizes = [outer,inner].map(el => parseFloat(getComputedStyle(el).fontSize))
+    outer.textContent = ' '
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const cleared = [outer,inner].every(el => !el.hasAttribute(attr))
+    outer.textContent = 'New'
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const restored = parseFloat(getComputedStyle(outer).fontSize)
+    app.close()
+    return {sizes,cleared,restored,site:site.getAttribute(attr),remaining:outer.hasAttribute(attr)}
+  })
+  assert.deepEqual(result,{sizes:[36,18],cleared:true,restored:36,site:'site',remaining:false})
+})
+
+test('reserved edges constrain the launcher, caption and panel even after resizing', async t => {
+  const p = await demo(t,375)
+  await p.addStyleTag({content:':root{--assist-top:36px;--assist-bottom:84px;--assist-left:20px;--assist-right:28px}'})
+  const area = p.locator('#safe')
+  assert.deepEqual(await area.boundingBox(),{x:20,y:36,width:327,height:600})
+  const inside = async selector => {
+    const box = await p.locator(selector).boundingBox()
+    const bounds = await area.boundingBox()
+    assert.ok(box.x >= bounds.x && box.y >= bounds.y &&
+      box.x + box.width <= bounds.x + bounds.width + 1 &&
+      box.y + box.height <= bounds.y + bounds.height + 1, selector + JSON.stringify(box))
+  }
+  await inside('aside')
+  await p.evaluate(() => {
+    AssistEntry.state.x = AssistEntry.state.y = 1000
+    AssistEntry.action('bigtext')
+  })
+  await inside('aside')
+  await inside('#caption')
+  await p.setViewportSize({width:360,height:530})
+  await p.waitForFunction(() => {
+    const panel = AssistEntry.root.querySelector('aside')
+    return panel.offsetTop + panel.offsetHeight <= panel.parentElement.clientHeight
+  })
+  await inside('aside')
+  assert.equal(await p.locator('aside').evaluate(el => getComputedStyle(el).overflowY),'auto')
+  await press(p,'collapse')
+  for (const key of ['ArrowLeft','ArrowRight','ArrowDown','ArrowUp']) {
+    await p.keyboard.press(key)
+    await inside('.launcher')
+  }
+})
+
+test('a partially obscured keyboard target temporarily moves the launcher', async t => {
+  const p = await demo(t)
+  await press(p,'close')
+  const ball = p.locator('.launcher')
+  const start = await ball.boundingBox()
+  await p.evaluate(y => {
+    const target = document.createElement('button')
+    target.id = 'partial'
+    target.textContent = 'Action'
+    target.style.cssText = 'position:fixed;right:40px;top:' + y + 'px;width:140px'
+    AssistEntry.host.before(target)
+  },start.y)
+  await ball.focus()
+  await p.keyboard.press('Shift+Tab')
+  assert.equal(await p.evaluate(() => document.activeElement.id),'partial')
+  const moved = await ball.boundingBox()
+  assert.ok(moved.y + moved.height <= start.y)
+  await p.keyboard.press('Tab')
+  assert.deepEqual(await ball.boundingBox(),start)
+})
+
+test('loader propagates a response nonce through strict CSP and local fallback', async t => {
+  const file = 'assist-entry.min.js'
+  const {integrity} = (await manifest()).files[file]
+  const p = await browser.newPage()
+  t.after(() => p.close())
+  const nonce = 'c2FtcGxlLW5vbmNl'
+  await p.addInitScript(() => {
+    window.violations = []
+    document.addEventListener('securitypolicyviolation',e => violations.push([e.effectiveDirective,e.blockedURI]))
+  })
+  await p.route('**/*',route => {
+    const url = route.request().url()
+    // Firefox requests the document favicon even on a page with no images.
+    if (url === 'https://site.test/favicon.ico') return route.fulfill({status:204})
+    if (url === 'https://site.test/') return route.fulfill({
+      contentType:'text/html',
+      headers:{'content-security-policy':"default-src 'none'; img-src https://site.test/favicon.ico; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce + "'"},
+      body:'<main><p>Article</p></main><script defer nonce="' + nonce + '" src="/loader.js"></script>'
+    })
+    if (url === 'https://site.test/loader.js') return route.fulfill({contentType:'application/javascript',body:loader(file,integrity)})
+    if (url === 'https://site.test/assets/' + file) return route.fulfill({contentType:'application/javascript',path:'dist/' + file})
+    return route.abort()
+  })
+  await p.goto('https://site.test/')
+  await p.locator('.launcher').click({timeout:5000})
+  await press(p,'font+')
+  assert.deepEqual(await p.evaluate(() => [
+    AssistEntry.config.nonce, AssistEntry.root.querySelector('style').nonce,
+    AssistEntry.style.nonce, AssistEntry.fonts.sheet.nonce, window.violations
+  ]),[nonce,nonce,nonce,nonce,[]])
+})
+
+test('preserving the host during a body swap rebinds reading and font state', async t => {
+  const p = await demo(t)
+  await mockVoice(p)
+  await press(p,'font+')
+  await press(p,'read')
+  await p.evaluate(() => {
+    const next = document.createElement('body')
+    next.innerHTML = '<div data-assist-open>Open</div><main><p>New article</p></main>'
+    next.append(AssistEntry.host)
+    document.body.replaceWith(next)
+  })
+  await p.waitForFunction(() => document.querySelector('[data-assist-open]').getAttribute('role') === 'button')
+  assert.equal(await p.evaluate(() => AssistEntry.reader.queue),null)
+  await p.locator('main').evaluate(el => el.insertAdjacentHTML('beforeend','<p id="new" style="font-size:20px">Next</p>'))
+  await p.waitForFunction(() => getComputedStyle(document.getElementById('new')).fontSize === '22px')
+  assert.equal(await p.locator('#wza-assist').count(),1)
+})
+
+test('failed mount rolls back styles and allows a clean retry', async t => {
+  const p = await demo(t)
+  await p.evaluate(() => AssistEntry.destroy())
+  await p.addScriptTag({path:resolve('dist/assist.min.js')})
+  const result = await p.evaluate(() => {
+    const count = () => document.head.querySelectorAll('style').length
+    const before = count()
+    const original = Element.prototype.attachShadow
+    let error
+    try {
+      Element.prototype.attachShadow = () => { throw Error('mount failed') }
+      new AssistEntry()
+    } catch (e) { error = e.message }
+    finally { Element.prototype.attachShadow = original }
+    const leaked = count() !== before || !!document.getElementById('wza-assist')
+    const retry = new AssistEntry()
+    const alive = retry.host.isConnected
+    retry.destroy()
+    return [error,leaked,alive,count() === before]
+  })
+  assert.deepEqual(result,['mount failed',false,true,true])
+})
+
+test('host theme variables and RTL layout do not override toolbar controls', async t => {
+  const p = await demo(t)
+  await p.addStyleTag({content:'#wza-assist{--ink:red!important;--sea:red!important;--edge:90px!important;direction:rtl!important;display:none!important}'})
+  assert.equal(await p.locator('header').last().evaluate(el => getComputedStyle(el).direction),'ltr')
+  assert.equal(await p.locator('[data-id=read]').evaluate(el => getComputedStyle(el).backgroundColor),'rgb(0, 103, 98)')
+  assert.equal((await p.locator('aside').boundingBox()).y,14)
+})
+
+test('Trusted Types enforcement supports direct scripts without policies and a restricted loader', {
+  skip:browserName !== 'chromium'
+}, async t => {
+  const file = 'assist-entry.min.js'
+  const data = (await manifest()).files[file]
+  for (const mode of ['direct','constructor','fallback']) {
+    const p = await browser.newPage()
+    t.after(() => p.close())
+    const fallback = mode === 'fallback'
+    const policy = fallback ? 'site-loader' : "'none'"
+    const setup = fallback ? `<script>
+      window.AssistOptions = {scriptURLPolicy:trustedTypes.createPolicy('site-loader',{
+        createScriptURL(url) {
+          if (!['${data.url}',location.origin + '/assets/${file}'].includes(url)) throw Error('Unexpected script')
+          return url
+        }
+      })}
+    </script>` : ''
+    const path = fallback ? '/loader.js' : mode === 'constructor' ? '/assist.js' : '/assets/' + file
+    await p.addInitScript(() => {
+      window.violations = []
+      document.addEventListener('securitypolicyviolation',e => violations.push(e.effectiveDirective))
+    })
+    await p.route('**/*',route => {
+      const url = route.request().url()
+      if (url === 'https://site.test/') return route.fulfill({
+        contentType:'text/html',
+        headers:{'content-security-policy':"require-trusted-types-for 'script'; trusted-types " + policy},
+        body:'<main>Article</main>' + setup + '<script src="' + path + '"></script>'
+      })
+      if (url === 'https://site.test/loader.js') return route.fulfill({contentType:'application/javascript',body:loader(file,data.integrity)})
+      if (url === 'https://site.test/assets/' + file || url === 'https://site.test/assist.js') {
+        return route.fulfill({contentType:'application/javascript',path:'dist/' + (mode === 'constructor' ? 'assist.js' : file)})
+      }
+      return route.abort()
+    })
+    await p.goto('https://site.test/')
+    if (mode === 'constructor') await p.evaluate(() => new AssistEntry().show())
+    else await p.locator('.launcher').click({timeout:5000})
+    await p.locator('#locale').selectOption('en')
+    assert.equal(await p.locator('[data-id=read]').isVisible(),true)
+    assert.deepEqual(await p.evaluate(() => violations),[])
+    await p.close()
+  }
 })

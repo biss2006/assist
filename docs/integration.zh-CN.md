@@ -290,6 +290,54 @@ openState 表示阅读功能是否启用，收起面板后仍为 true。zoomStat
 
 阅读偏好保存在 localStorage 的 namespace 键中。悬浮球停靠边和相对高度单独保存在 `<namespace>:launcher`。浏览器阻止存储时，仅当前页面生效。跨协议、域名或端口不会共享同一份 localStorage。
 
+### 移动端和固定导航栏
+
+面板、悬浮球和字幕默认避开浏览器报告的安全区域。若网站有固定顶栏或底部导航，在站点样式表中按需预留空间。下例适用于高 56px 的顶栏和高 72px 的底栏。
+
+~~~css
+@media (max-width: 600px) {
+  :root { --assist-top: 56px; --assist-bottom: 72px; }
+}
+~~~
+
+侧栏可使用 `--assist-left` 和 `--assist-right`。每侧取自定义距离和系统安全区域的较大值，距离从视口边缘计算。请给控件留足空间，横竖屏均需复测。阅读遮罩和指示线仍以完整视口定位。
+
+悬浮球与页面键盘焦点部分重叠时会临时让开，不覆盖用户保存的位置。工具条面板跟随系统浅色或深色偏好，网页配色和字幕主题仍由用户单独控制。
+
+### CSP 与加载器
+
+使用带 nonce 的 CSP 时，由服务端为每次响应生成随机值，将同一值写入脚本标签以及响应头中适用的 script-src 和 style-src 策略。下方占位符必须由服务端替换。
+
+~~~html
+<script defer nonce="{{nonce}}" src="/assets/assist-loader.js"></script>
+~~~
+
+加载器会把 nonce 传递给 CDN 脚本和本地回退脚本，自动入口再传递给动态样式。回退需部署同一版本的 /assets/assist-entry.min.js。此方案适用于提供加载器的版本。
+
+### Trusted Types
+
+本次更新的两个入口使用 DOM API 构建界面。若策略包含 `require-trusted-types-for 'script'; trusted-types 'none'`，在网页静态 HTML 中直接引用入口文件。脚本和样式仍需符合站点 CSP。此说明不适用于旧版 v0.2.0。
+
+仅可选的 assist-loader.js 需要动态设置脚本地址。若站点允许名为 site-loader 的策略，可在站点初始化脚本中执行下例一次，再加载加载器。将 VERSION 替换为当前发布的三段式版本号，并核对完整 CDN 地址与发布清单一致。
+
+~~~js
+if (window.trustedTypes) {
+  const allowed = new Set([
+    'https://cdn.jsdelivr.net/gh/biss2006/assist@vVERSION/dist/assist-entry.min.js',
+    location.origin + '/assets/assist-entry.min.js'
+  ])
+  const scriptURLPolicy = trustedTypes.createPolicy('site-loader', {
+    createScriptURL(url) {
+      if (!allowed.has(url)) throw new TypeError('Unexpected script URL')
+      return url
+    }
+  })
+  window.AssistOptions = { ...window.AssistOptions, scriptURLPolicy }
+}
+~~~
+
+加载器通过 window.AssistOptions.scriptURLPolicy 请求受信任的脚本地址。请保留 SRI 校验，避免使用接受任意地址的默认策略。若站点不允许创建策略，请使用静态入口。
+
 ## 上线检查
 
 - [ ] 检查首页、文章页、列表页实际请求的脚本地址，确认响应是 JavaScript，且每个文档只使用一种入口。

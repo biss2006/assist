@@ -47,17 +47,47 @@ jobs:
           pnpm run test:webkit
 
       - name: Build release artifacts
-        run: node release.mjs
+        run: |
+          node tests/delivery.test.mjs
+          node release.mjs
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION="$(node -p "require('./package.json').version")"
+          DIR="release/${GITHUB_REF_NAME}"
+          {
+            echo '## Quick start'
+            echo '~~~html'
+            node -p "require('./$DIR/manifest.json').files['assist-entry.min.js'].html"
+            echo '~~~'
+            echo 'For local fallback, host assist-loader.js and assist-entry.min.js under /assets/ and load only assist-loader.js with defer.'
+          } > "$RUNNER_TEMP/notes.md"
           gh release create "${GITHUB_REF_NAME}" \
-            "release/v${VERSION}/assist.js" \
-            "release/v${VERSION}/assist-entry.js" \
-            "release/v${VERSION}/manifest.json" \
-            --title "${GITHUB_REF_NAME}" \
-            --generate-notes \
-            --verify-tag
+            "$DIR"/{assist.js,assist-entry.js,assist.min.js,assist-entry.min.js,assist-loader.js,manifest.json} \
+            --title "${GITHUB_REF_NAME}" --notes-file "$RUNNER_TEMP/notes.md" \
+            --generate-notes --verify-tag
+
+  verify:
+    name: Verify published assets and jsDelivr
+    needs: publish
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Compare downloaded Release with tagged files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node release.mjs
+          gh release download "${GITHUB_REF_NAME}" --dir "$RUNNER_TEMP/assets"
+          for asset in "release/${GITHUB_REF_NAME}"/*; do
+            cmp "$asset" "$RUNNER_TEMP/assets/${asset##*/}"
+          done
+      - name: Verify CDN headers and bytes
+        run: node scripts/verify-cdn.mjs

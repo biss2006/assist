@@ -1,3 +1,5 @@
+import { el } from './dom.js'
+
 export const palettes = {
   dark: ['#000','#fff'],
   yellow: ['#000','#ffed69'],
@@ -16,13 +18,19 @@ export const ranges = {
 export function preferences(app) {
   const root = app.root
   const group = root.querySelector('#custom')
-  group.innerHTML = `<summary data-t="displaySettings"></summary>
-    <label><span data-t="palette"></span><select name="palette">${Object.keys(palettes).map(key =>
-      `<option value="${key}" data-t="${key}"></option>`).join('')}</select></label>
-    ${Object.entries(ranges).map(([key,[min,max,step]]) =>
-      `<label><span data-t="${key}"></span><span class="value" aria-hidden="true"></span><input type="range" name="${key}" min="${min}" max="${max}" step="${step}"></label>`).join('')}
-    <label><span data-t="captionTop"></span><select name="captionTop"><option value="false" data-t="bottom"></option><option value="true" data-t="top"></option></select></label>
-    <label><span data-t="captionLight"></span><select name="captionLight"><option value="false" data-t="navy"></option><option value="true" data-t="light"></option></select></label>`
+  const select = (name, options) => el('label', {},
+    el('span', {'data-t':name}),
+    el('select', {name}, ...Object.entries(options).map(([value,key]) =>
+      el('option', {value,'data-t':key}))))
+  group.append(
+    el('summary', {'data-t':'displaySettings'}),
+    select('palette', Object.fromEntries(Object.keys(palettes).map(key => [key,key]))),
+    ...Object.entries(ranges).map(([name,[min,max,step]]) => el('label', {},
+      el('span', {'data-t':name}), el('span', {class:'value','aria-hidden':true}),
+      el('input', {type:'range',name,min,max,step}))),
+    select('captionTop', {false:'bottom',true:'top'}),
+    select('captionLight', {false:'navy',true:'light'})
+  )
   app.on(group, 'input', e => {
     const {name,value} = e.target
     const s = app.state
@@ -40,6 +48,7 @@ export function preferences(app) {
   })
 
   const panel = root.querySelector('aside')
+  const area = panel.parentElement
   const handle = root.querySelector('strong')
   let drag
   const position = () => {
@@ -52,15 +61,15 @@ export function preferences(app) {
     }
     panel.style.right = 'auto'
     panel.style.left = 'clamp(0px,' + x + 'px,100% - ' + panel.offsetWidth + 'px)'
-    panel.style.top = Math.max(0,Math.min(y,innerHeight - panel.offsetHeight)) + 'px'
+    panel.style.top = Math.max(0,Math.min(y,area.clientHeight - panel.offsetHeight)) + 'px'
   }
   app.on(root.getElementById('movePanel'), 'click', e => {
     const direction = e.target.closest('button')?.dataset.move
     if (!direction) return
     const dx = {Left:-32, Right:32}[direction] || 0
     const dy = {Up:-32, Down:32}[direction] || 0
-    app.state.x = Math.max(0, Math.min(panel.offsetLeft + dx, innerWidth - panel.offsetWidth))
-    app.state.y = Math.max(0, Math.min(panel.offsetTop + dy, innerHeight - panel.offsetHeight))
+    app.state.x = Math.max(0, Math.min(panel.offsetLeft + dx, area.clientWidth - panel.offsetWidth))
+    app.state.y = Math.max(0, Math.min(panel.offsetTop + dy, area.clientHeight - panel.offsetHeight))
     app.update()
   })
   app.on(handle, 'pointerdown', e => {
@@ -70,8 +79,8 @@ export function preferences(app) {
   })
   app.on(handle, 'pointermove', e => {
     if (!drag || !handle.hasPointerCapture(e.pointerId)) return
-    app.state.x = Math.max(0,Math.min(e.clientX - drag.x,innerWidth - panel.offsetWidth))
-    app.state.y = Math.max(0,Math.min(e.clientY - drag.y,innerHeight - panel.offsetHeight))
+    app.state.x = Math.max(0,Math.min(e.clientX - drag.x,area.clientWidth - panel.offsetWidth))
+    app.state.y = Math.max(0,Math.min(e.clientY - drag.y,area.clientHeight - panel.offsetHeight))
     position()
   })
   app.on(handle, 'pointercancel', () => {
@@ -87,6 +96,7 @@ export function preferences(app) {
   })
   const observer = new ResizeObserver(position)
   observer.observe(panel)
+  observer.observe(area)
   app.on(window, 'resize', position)
   app.events.signal.addEventListener('abort', () => observer.disconnect(), { once:true })
   return s => {

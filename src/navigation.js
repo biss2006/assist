@@ -13,18 +13,21 @@ export function navigation(app, prepare) {
   }
 
   function restore() {
-    if (head !== document.head || body !== document.body) watch()
+    // A router can move our host into the new body without disconnecting it
+    // by the time this observer runs. Rebind font observation in that case.
+    const changed = body !== document.body
+    if (head !== document.head || changed) watch()
     if (!body || !head || app.events.signal.aborted) return
     const missing = !app.host.isConnected
     const needsFonts = app.fonts.scale !== 1 && !app.fonts.sheet.isConnected
-    if (!missing && app.style.isConnected && !needsFonts) return
-    if (missing) {
+    if (!changed && !missing && app.style.isConnected && !needsFonts) return
+    if (changed || missing) {
       app.routeChanged()
-      body.append(app.host)
+      if (missing) body.append(app.host)
       prepare()
     }
     if (!app.style.isConnected) head.append(app.style)
-    if ((missing || needsFonts) && app.fonts.scale !== 1) app.fonts.refresh()
+    if ((changed || missing || needsFonts) && app.fonts.scale !== 1) app.fonts.refresh()
   }
 
   watch()

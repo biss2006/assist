@@ -1,6 +1,9 @@
+import { el } from './dom.js'
+
 // Keep docking separate from reading preferences so exiting doesn't move the button.
 export function launcher(app) {
   const button = app.root.querySelector('[data-id=open]')
+  const area = button.parentElement
   const controls = app.root.getElementById('moveButton')
   controls.hidden = !app.config.floating
   if (!app.config.floating) return button
@@ -8,10 +11,10 @@ export function launcher(app) {
   button.className = 'launcher'
   button.dataset.label = 'launcher'
   button.dataset.title = 'moveLauncher'
-  button.innerHTML = `<svg aria-hidden="true" viewBox="0 0 32 32">
-    <circle cx="16" cy="6" r="3.5" fill="currentColor" stroke="none"/>
-    <path d="M5 11Q16 15 27 11M16 14V19M10 28L16 19L22 28" stroke-width="3.5"/>
-  </svg>`
+  button.replaceChildren(el('svg', {'aria-hidden':true,viewBox:'0 0 32 32'},
+    el('circle', {cx:16,cy:6,r:3.5,fill:'currentColor',stroke:'none'}),
+    el('path', {d:'M5 11Q16 15 27 11M16 14V19M10 28L16 19L22 28','stroke-width':3.5})
+  ))
 
   const key = app.config.namespace + ':launcher'
   let left = false, ratio = .65
@@ -47,8 +50,8 @@ export function launcher(app) {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y
     if (!moved && Math.hypot(dx, dy) < 6) return
     moved = true
-    const x = Math.max(0, Math.min(drag.left + dx, app.host.clientWidth - button.offsetWidth))
-    const y = Math.max(0, Math.min(drag.top + dy, app.host.clientHeight - button.offsetHeight))
+    const x = Math.max(0, Math.min(drag.left + dx, area.clientWidth - button.offsetWidth))
+    const y = Math.max(0, Math.min(drag.top + dy, area.clientHeight - button.offsetHeight))
     button.style.right = 'auto'
     button.style.left = x + 'px'
     button.style.top = y + 'px'
@@ -57,8 +60,8 @@ export function launcher(app) {
     if (drag?.id !== e.pointerId) return
     drag = null
     if (!moved) return
-    left = button.offsetLeft + button.offsetWidth / 2 < app.host.clientWidth / 2
-    ratio = Math.min(1, button.offsetTop / Math.max(1, app.host.clientHeight - button.offsetHeight))
+    left = button.offsetLeft + button.offsetWidth / 2 < area.clientWidth / 2
+    ratio = Math.min(1, button.offsetTop / Math.max(1, area.clientHeight - button.offsetHeight))
     dock(true)
   })
   app.on(button, 'lostpointercapture', e => {
