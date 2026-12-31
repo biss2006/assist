@@ -285,6 +285,30 @@ openState stays true while minimized. zoomState reports the zoom multiplier. big
 
 Local storage holds preferences under the namespace and launcher position under `<namespace>:launcher`. Blocked storage limits settings to the current page. Protocol, host and port must match to share storage.
 
+### Mobile screens and fixed navigation
+
+The panel, launcher and captions respect browser safe area insets. Reserve additional space in the site stylesheet for fixed navigation. This example accounts for a 56px header and a 72px bottom bar.
+
+~~~css
+@media (max-width: 600px) {
+  :root { --assist-top: 56px; --assist-bottom: 72px; }
+}
+~~~
+
+Use `--assist-left` and `--assist-right` for sidebars. Each edge uses the larger of the configured distance from the viewport edge and the system inset. Leave room for controls and test both orientations. The reading mask and pointer guides still use the full viewport.
+
+The launcher temporarily moves away from partially covered keyboard focus without changing the saved position. The panel follows the system color scheme. Article contrast and caption colors remain separate user choices.
+
+### CSP and the loader
+
+For nonce-based CSP, generate a random nonce on the server for every response. Use the same value in the script tag and the applicable script-src and style-src directives. Replace the placeholder on the server.
+
+~~~html
+<script defer nonce="{{nonce}}" src="/assets/assist-loader.js"></script>
+~~~
+
+The loader forwards the nonce to both CDN and local scripts. The automatic entry passes it to injected styles. Use a release with the loader and deploy its matching /assets/assist-entry.min.js for fallback. Enforced Trusted Types may still block innerHTML in templates.
+
 ## Launch checklist
 
 - [ ] Check script URLs on home, article and index pages. Verify JavaScript responses and one entry point per page.

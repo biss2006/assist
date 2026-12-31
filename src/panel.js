@@ -44,6 +44,7 @@ export function panel(root, nonce) {
   style.textContent = css
   root.innerHTML = `
     <div id="mask" hidden></div><div id="lines" hidden></div>
+    <div id="safe">
     <div id="caption" tabindex="0" role="region" data-label="bigtext" hidden></div>
     <aside data-label="panel" hidden>
       <header><strong data-title="dragPanel" data-t="panel"></strong>${button('collapse')}${button('close')}</header>
@@ -76,6 +77,6 @@ export function panel(root, nonce) {
       </section>
       <footer>${button('reset')}</footer>
     </aside>
-    ${button('open')}`
+    ${button('open')}</div>`
   root.prepend(style)
 }

@@ -11,6 +11,15 @@
   --mist: #edf4f6;
   --edge: 14px;
 }
+/* Keep pointer guides in viewport coordinates. Only interactive surfaces are inset. */
+#safe {
+  container-type: size;
+  position: absolute;
+  inset: max(env(safe-area-inset-top, 0px), var(--assist-top, 0px))
+         max(env(safe-area-inset-right, 0px), var(--assist-right, 0px))
+         max(env(safe-area-inset-bottom, 0px), var(--assist-bottom, 0px))
+         max(env(safe-area-inset-left, 0px), var(--assist-left, 0px));
+}
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 aside, [data-id=open] {
@@ -110,6 +119,17 @@ header :focus-visible, [data-id=open]:focus-visible { outline-color: white; box-
 @media (max-height: 420px) {
   aside { display: block; overflow: auto; overscroll-behavior: contain }
   section { overflow: visible }
+}
+/* Reserved navigation space can make the panel shorter than the viewport. */
+@container (max-height: 420px) {
+  aside { display: block; overflow: auto; overscroll-behavior: contain }
+  section { overflow: visible }
+}
+@media (prefers-color-scheme: dark) {
+  aside, select { color-scheme: dark; background: #142634; color: #eef6fa; --mist: #253e50 }
+  button, select, #position fieldset { border-color: #a4bdca }
+  [role=status], button[aria-disabled=true] { color: #c5dbe6 }
+  :focus-visible { outline-color: white; box-shadow: 0 0 0 2px var(--ink) }
 }
 @media (forced-colors: active) {
   button, select, aside, [data-id=open], #position fieldset { border-color: ButtonText }

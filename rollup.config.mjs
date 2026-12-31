@@ -1,4 +1,5 @@
 import { minify } from 'terser'
+import { minify as minifyCSS } from 'csso'
 import json from '@rollup/plugin-json'
 import { nodeResolve } from '@rollup/plugin-node-resolve'
 import serve from 'rollup-plugin-serve'
@@ -16,7 +17,10 @@ export default ['assist', 'assist-entry'].map(name => ({
     {
       name: 'inline-css',
       async load(id) {
-        if (id.endsWith('.css')) return 'export default ' + JSON.stringify(await readFile(id, 'utf8'))
+        if (!id.endsWith('.css')) return
+        const css = await readFile(id, 'utf8')
+        const inline = process.env.ENV === 'development' ? css : minifyCSS(css, { restructure:false }).css
+        return 'export default ' + JSON.stringify(inline)
       }
     },
     process.env.ENV !== 'development' && {

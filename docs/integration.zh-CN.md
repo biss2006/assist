@@ -290,6 +290,30 @@ openState 表示阅读功能是否启用，收起面板后仍为 true。zoomStat
 
 阅读偏好保存在 localStorage 的 namespace 键中。悬浮球停靠边和相对高度单独保存在 `<namespace>:launcher`。浏览器阻止存储时，仅当前页面生效。跨协议、域名或端口不会共享同一份 localStorage。
 
+### 移动端和固定导航栏
+
+面板、悬浮球和字幕默认避开浏览器报告的安全区域。若网站有固定顶栏或底部导航，在站点样式表中按需预留空间。下例适用于高 56px 的顶栏和高 72px 的底栏。
+
+~~~css
+@media (max-width: 600px) {
+  :root { --assist-top: 56px; --assist-bottom: 72px; }
+}
+~~~
+
+侧栏可使用 `--assist-left` 和 `--assist-right`。每侧取自定义距离和系统安全区域的较大值，距离从视口边缘计算。请给控件留足空间，横竖屏均需复测。阅读遮罩和指示线仍以完整视口定位。
+
+悬浮球与页面键盘焦点部分重叠时会临时让开，不覆盖用户保存的位置。工具条面板跟随系统浅色或深色偏好，网页配色和字幕主题仍由用户单独控制。
+
+### CSP 与加载器
+
+使用带 nonce 的 CSP 时，由服务端为每次响应生成随机值，将同一值写入脚本标签以及响应头中适用的 script-src 和 style-src 策略。下方占位符必须由服务端替换。
+
+~~~html
+<script defer nonce="{{nonce}}" src="/assets/assist-loader.js"></script>
+~~~
+
+加载器会把 nonce 传递给 CDN 脚本和本地回退脚本，自动入口再传递给动态样式。回退需部署同一版本的 /assets/assist-entry.min.js。此方案适用于提供加载器的版本。强制 Trusted Types 时，模板使用的 innerHTML 仍可能被拦截。
+
 ## 上线检查
 
 - [ ] 检查首页、文章页、列表页实际请求的脚本地址，确认响应是 JavaScript，且每个文档只使用一种入口。

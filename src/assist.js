@@ -244,9 +244,11 @@ export default class Assist {
     this.host.removeAttribute('data-avoid')
     if (!target || target === this.host || !target.matches?.(':focus-visible')) return
     const rect = target.getBoundingClientRect()
-    const covers = el => {
+    const covers = (el, partial = false) => {
       if (el.hidden || !el.offsetWidth) return false
       const box = el.getBoundingClientRect()
+      if (partial) return box.left < rect.right && box.right > rect.left &&
+        box.top < rect.bottom && box.bottom > rect.top
       return box.left <= rect.left && box.right >= rect.right &&
         box.top <= rect.top && box.bottom >= rect.bottom
     }
@@ -254,7 +256,7 @@ export default class Assist {
       this.collapsed = true
       this.render()
     }
-    if (covers(this.launcher) || covers(this.caption)) {
+    if (covers(this.launcher, true) || covers(this.caption)) {
       this.host.setAttribute('data-avoid', rect.top < innerHeight / 2 ? 'bottom' : 'top')
     }
   }

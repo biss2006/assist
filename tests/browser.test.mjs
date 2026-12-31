@@ -670,8 +670,14 @@ test('forced colors preserve keyboard focus and reduced motion disables toolbar 
   assert.deepEqual(result.slice(2), ['0s','none'])
 })
 
-test('toolbar text and non-text colors meet contrast thresholds', async t => {
+for (const colorScheme of ['light','dark']) test('toolbar contrast in ' + colorScheme + ' mode', async t => {
   const p = await demo(t)
+  const article = p.locator('main p').first()
+  const before = await article.evaluate(el => getComputedStyle(el).color)
+  await p.emulateMedia({colorScheme})
+  assert.equal(await article.evaluate(el => getComputedStyle(el).color),before)
+  assert.equal(await p.locator('aside').evaluate(el => getComputedStyle(el).backgroundColor),
+    colorScheme === 'dark' ? 'rgb(20, 38, 52)' : 'rgb(255, 255, 255)')
   const ratios = await p.evaluate(() => {
     function luminance(color) {
       const [r,g,b] = color.match(/\d+/g).map(n => {
@@ -688,6 +694,8 @@ test('toolbar text and non-text colors meet contrast thresholds', async t => {
     const bg = css('aside').backgroundColor
     const samples = {
       status: ratio(css('[role=status]').color,bg),
+      control: ratio(css('[data-id=stop]').color,css('[data-id=stop]').backgroundColor),
+      select: ratio(css('#locale').color,css('#locale').backgroundColor),
       symbol: ratio(css('[data-id="rate-"]').color,bg),
       border: ratio(css('#locale').borderColor,bg),
       primary: ratio(css('[data-id=read]').color,css('[data-id=read]').backgroundColor),
@@ -885,4 +893,88 @@ test('repeated scaling remeasures nested text and only cleans up owned markers',
     return {sizes,cleared,restored,site:site.getAttribute(attr),remaining:outer.hasAttribute(attr)}
   })
   assert.deepEqual(result,{sizes:[36,18],cleared:true,restored:36,site:'site',remaining:false})
+})
+
+test('reserved edges constrain the launcher, caption and panel even after resizing', async t => {
+  const p = await demo(t,375)
+  await p.addStyleTag({content:':root{--assist-top:36px;--assist-bottom:84px;--assist-left:20px;--assist-right:28px}'})
+  const area = p.locator('#safe')
+  assert.deepEqual(await area.boundingBox(),{x:20,y:36,width:327,height:600})
+  const inside = async selector => {
+    const box = await p.locator(selector).boundingBox()
+    const bounds = await area.boundingBox()
+    assert.ok(box.x >= bounds.x && box.y >= bounds.y &&
+      box.x + box.width <= bounds.x + bounds.width + 1 &&
+      box.y + box.height <= bounds.y + bounds.height + 1, selector + JSON.stringify(box))
+  }
+  await inside('aside')
+  await p.evaluate(() => {
+    AssistEntry.state.x = AssistEntry.state.y = 1000
+    AssistEntry.action('bigtext')
+  })
+  await inside('aside')
+  await inside('#caption')
+  await p.setViewportSize({width:360,height:530})
+  await p.waitForFunction(() => {
+    const panel = AssistEntry.root.querySelector('aside')
+    return panel.offsetTop + panel.offsetHeight <= panel.parentElement.clientHeight
+  })
+  await inside('aside')
+  assert.equal(await p.locator('aside').evaluate(el => getComputedStyle(el).overflowY),'auto')
+  await press(p,'collapse')
+  for (const key of ['ArrowLeft','ArrowRight','ArrowDown','ArrowUp']) {
+    await p.keyboard.press(key)
+    await inside('.launcher')
+  }
+})
+
+test('a partially obscured keyboard target temporarily moves the launcher', async t => {
+  const p = await demo(t)
+  await press(p,'close')
+  const ball = p.locator('.launcher')
+  const start = await ball.boundingBox()
+  await p.evaluate(y => {
+    const target = document.createElement('button')
+    target.id = 'partial'
+    target.textContent = 'Action'
+    target.style.cssText = 'position:fixed;right:40px;top:' + y + 'px;width:140px'
+    AssistEntry.host.before(target)
+  },start.y)
+  await ball.focus()
+  await p.keyboard.press('Shift+Tab')
+  assert.equal(await p.evaluate(() => document.activeElement.id),'partial')
+  const moved = await ball.boundingBox()
+  assert.ok(moved.y + moved.height <= start.y)
+  await p.keyboard.press('Tab')
+  assert.deepEqual(await ball.boundingBox(),start)
+})
+
+test('loader propagates a response nonce through strict CSP and local fallback', async t => {
+  const file = 'assist-entry.min.js'
+  const {integrity} = (await manifest()).files[file]
+  const p = await browser.newPage()
+  t.after(() => p.close())
+  const nonce = 'c2FtcGxlLW5vbmNl'
+  await p.addInitScript(() => {
+    window.violations = []
+    document.addEventListener('securitypolicyviolation',e => violations.push(e.effectiveDirective))
+  })
+  await p.route('**/*',route => {
+    const url = route.request().url()
+    if (url === 'https://site.test/') return route.fulfill({
+      contentType:'text/html',
+      headers:{'content-security-policy':"default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce + "'"},
+      body:'<main><p>Article</p></main><script defer nonce="' + nonce + '" src="/loader.js"></script>'
+    })
+    if (url === 'https://site.test/loader.js') return route.fulfill({contentType:'application/javascript',body:loader(file,integrity)})
+    if (url === 'https://site.test/assets/' + file) return route.fulfill({contentType:'application/javascript',path:'dist/' + file})
+    return route.abort()
+  })
+  await p.goto('https://site.test/')
+  await p.locator('.launcher').click({timeout:5000})
+  await press(p,'font+')
+  assert.deepEqual(await p.evaluate(() => [
+    AssistEntry.config.nonce, AssistEntry.root.querySelector('style').nonce,
+    AssistEntry.style.nonce, AssistEntry.fonts.sheet.nonce, window.violations
+  ]),[nonce,nonce,nonce,nonce,[]])
 })
