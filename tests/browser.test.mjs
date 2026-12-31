@@ -957,13 +957,15 @@ test('loader propagates a response nonce through strict CSP and local fallback',
   const nonce = 'c2FtcGxlLW5vbmNl'
   await p.addInitScript(() => {
     window.violations = []
-    document.addEventListener('securitypolicyviolation',e => violations.push(e.effectiveDirective))
+    document.addEventListener('securitypolicyviolation',e => violations.push([e.effectiveDirective,e.blockedURI]))
   })
   await p.route('**/*',route => {
     const url = route.request().url()
+    // Firefox requests the document favicon even on a page with no images.
+    if (url === 'https://site.test/favicon.ico') return route.fulfill({status:204})
     if (url === 'https://site.test/') return route.fulfill({
       contentType:'text/html',
-      headers:{'content-security-policy':"default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce + "'"},
+      headers:{'content-security-policy':"default-src 'none'; img-src https://site.test/favicon.ico; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce + "'"},
       body:'<main><p>Article</p></main><script defer nonce="' + nonce + '" src="/loader.js"></script>'
     })
     if (url === 'https://site.test/loader.js') return route.fulfill({contentType:'application/javascript',body:loader(file,integrity)})
