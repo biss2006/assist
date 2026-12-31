@@ -27,7 +27,7 @@ jsDelivr 读取 Git 标签中的文件。升级时同时替换 URL 和完整性�
 包尚未发布到 npm。先按[开发指南](DEVELOPER.zh-CN.md#本地打包)安装本地压缩包。导入模块不会创建悬浮球。只在客户端调用下面的函数，组件卸载时调用返回的清理函数。页面需有 `#article`，也可以省略 `content` 自动识别正文。不要同时加载自动挂载脚本。
 
 ~~~ts
-import Assist, { type AssistOptions } from '@biss2006/assist'
+import Assist, { type AssistOptions } from '@b1ss/assist'
 
 export function mountToolbar() {
   const options: AssistOptions = { locale: 'auto', content: '#article' }

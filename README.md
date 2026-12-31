@@ -27,7 +27,7 @@ jsDelivr serves files from the Git tag. Update the URL and integrity together. A
 The package is not published on npm yet. [Install a local tarball](DEVELOPER.md#local-package) first. Importing creates no UI. Call this function on the client and run its returned cleanup function on unmount. Provide an element with ID `article` or omit `content` for automatic detection. Use only one entry per page.
 
 ~~~ts
-import Assist, { type AssistOptions } from '@biss2006/assist'
+import Assist, { type AssistOptions } from '@b1ss/assist'
 
 export function mountToolbar() {
   const options: AssistOptions = { locale: 'auto', content: '#article' }

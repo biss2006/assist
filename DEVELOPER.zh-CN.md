@@ -15,9 +15,9 @@ pnpm start
 
 ## 本地打包
 
-在仓库根目录执行 `pnpm run pack:local`。它会重新构建，并在 `release/` 下生成压缩包。在消费项目运行 `npm install /实际路径/release/biss2006-assist-0.4.0.tgz`，文件名以命令输出为准。当前沿用仓库版本号，包名是暂定的，保留了 `private: true`。推送标签不会发布 npm 包。
+在仓库根目录执行 `pnpm run pack:local`。它会重新构建，并在 `release/` 下生成压缩包。在消费项目运行 `npm install /实际路径/release/b1ss-assist-0.4.0.tgz`，文件名以命令输出为准。当前沿用仓库版本号，保留了 `private: true`。推送标签不会发布 npm 包。
 
-[README 示例](README.zh-CN.md#esm-与-typescript本地预览)使用手动挂载的 ESM 入口。纯 JavaScript 项目只需 `import Assist from '@biss2006/assist'`。React 在 `useEffect` 中返回清理函数，Vue 在 `onMounted` 中创建实例并在 `onBeforeUnmount` 中清理。启用样式 CSP 时请显式传入 `nonce`。模块不读取全局配置，不写入全局变量。构建时生成的 `dist/assist.mjs` 无需提交。
+[README 示例](README.zh-CN.md#esm-与-typescript本地预览)使用手动挂载的 ESM 入口。纯 JavaScript 项目只需 `import Assist from '@b1ss/assist'`。React 在 `useEffect` 中返回清理函数，Vue 在 `onMounted` 中创建实例并在 `onBeforeUnmount` 中清理。启用样式 CSP 时请显式传入 `nonce`。模块不读取全局配置，不写入全局变量。构建时生成的 `dist/assist.mjs` 无需提交。
 
 `pnpm test` 会离线安装真实压缩包，验证服务端导入、TypeScript 的 NodeNext 和 Bundler 两种解析模式，以及浏览器端重复挂载。修改公开 API 时同步更新 [类型声明](types/assist.d.mts) 和 [消费测试](tests/package.test.mjs)。
 
