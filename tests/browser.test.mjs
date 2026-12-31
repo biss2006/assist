@@ -50,14 +50,28 @@ async function demo(t, width = 1280) {
 for (const width of [320,375,768,1280]) {
   test('keyboard and layout ' + width, async t => {
     const page = await demo(t, width)
-    const buttons = page.locator('aside button')
-    assert.ok(await buttons.count() >= 24)
-    for (const btn of await buttons.all()) {
-      if (!await btn.isVisible()) continue
-      await btn.scrollIntoViewIfNeeded()
-      const box = await btn.boundingBox()
-      assert.ok(box.x >= 0 && box.x + box.width <= width && box.height >= 44)
-      if (await btn.isEnabled()) assert.ok(await btn.evaluate(el => el.tabIndex === 0))
+    // Measure after native, synchronous scrolling. Playwright's stability wait
+    // can stall on WebKit while waiting for animation frames between buttons.
+    const buttons = await page.locator('aside').evaluate(panel => {
+      for (const details of panel.querySelectorAll('details')) details.open = true
+      const results = []
+      for (const button of panel.querySelectorAll('button')) {
+        if (!button.getClientRects().length) continue
+        button.scrollIntoView({block:'center',behavior:'instant'})
+        const box = button.getBoundingClientRect()
+        const clip = (button.closest('section') || panel).getBoundingClientRect()
+        results.push({
+          id:button.dataset.id || button.dataset.move, height:box.height, top:box.top, bottom:box.bottom,
+          visible:box.left >= 0 && box.right <= innerWidth &&
+            box.top >= Math.max(0,clip.top) - 1 && box.bottom <= Math.min(innerHeight,clip.bottom) + 1,
+          keyboard:button.disabled || button.tabIndex === 0
+        })
+      }
+      return results
+    })
+    assert.ok(buttons.length >= 24)
+    for (const button of buttons) {
+      assert.ok(button.visible && button.height >= 44 && button.keyboard, JSON.stringify(button))
     }
     await page.keyboard.press('Escape')
     assert.ok(await page.locator('#assist-open').evaluate(el => el === document.activeElement))
