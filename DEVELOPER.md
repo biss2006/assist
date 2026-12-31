@@ -44,7 +44,7 @@ For deferred scripts, call the API from a subsequent deferred script or a DOMCon
 | `show()` / `close()` | Expand the panel or exit and restore the page |
 | `reset()` / `resetAction()` | Reset reading preferences |
 | `destroy()` | Stop speech and remove listeners, styles and the toolbar while retaining saved preferences |
-| `setLocale(tag)` | Switch UI and speech language. Pass `auto` to resume detection |
+| `setLocale(tag)` | Switch UI and fallback speech language. Pass `auto` to resume detection |
 | `routeChanged()` | Stop reading and clear captions on a same-URL view change |
 | `message.subscribe(key, fn)` | Listen for changes and return an unsubscribe function |
 | `message.unsubscribe(key, fn)` | Remove a listener. Omit fn to remove all listeners for that key |
@@ -89,14 +89,14 @@ npm test
 1. Copy [en.json](src/locales/en.json) to a BCP 47 filename such as `fr.json`. Translate the values, keeping each English key. Set `languageName` to the language’s own name.
 2. Import the file in [src/i18n.js](src/i18n.js) and register its translation object in `resources`. The selector uses that registry. Matching tries the full tag, then its primary language, then zh-CN. Speech requires a matching local voice.
 3. Add new keys to every catalog. Templates use `data-t` for text, `data-label` for accessible names and `data-title` for titles. Insert translated strings through textContent or attributes. Dynamic prompts use the instance’s t(key). The reader reports keys. Article text and device voice names come from outside the catalogs.
-4. Run `pnpm test` to check key format, parity and nonempty values. Check a 320px viewport, keyboard focus, accessible names, missing voice messages and real speech. Run `pnpm build` and commit both dist files.
+4. Run `pnpm test` to check key format, parity and nonempty values. Check a 320px viewport, keyboard focus, accessible names, missing voice messages and real speech. Run `pnpm build` and commit all four dist files.
 
 Both bundles embed i18next and the catalogs. Adding a right-to-left language also requires testing direction, docking and focus order.
 
 ## Releases and CI
 
 1. Install dependencies with the frozen lockfile and run `pnpm exec playwright install chromium firefox webkit`.
-2. Update the three-part version in package.json. Run `pnpm run test:firefox` and `pnpm run test:webkit`.
+2. Update the three-part version in package.json. Run `pnpm run test:firefox` and `pnpm run test:webkit`. After bumping the version, run `pnpm run docs:cdn` and commit both READMEs with dist. The script reads an existing local tag when available and uses the build for a new version. Publishing checks both snippets.
 3. Run `pnpm run release:local`. After the build and Chromium checks, find both regular and minified entry points, assist-loader.js and manifest.json in `release/v<version>/`. Repeating the command overwrites that local version. Git ignores release/ but tracks dist/.
 4. Deploy one entry point. The manifest includes file sizes and SHA-384 integrity strings. Configure CORS for cross-origin scripts using subresource integrity.
 

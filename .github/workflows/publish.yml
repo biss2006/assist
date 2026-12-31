@@ -49,6 +49,7 @@ jobs:
       - name: Build release artifacts
         run: |
           node tests/delivery.test.mjs
+          node scripts/sync-readme.mjs --check
           node release.mjs
 
       - name: Publish GitHub Release

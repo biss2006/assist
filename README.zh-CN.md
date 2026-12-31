@@ -10,16 +10,17 @@
 
 ### jsDelivr
 
-将下列代码放入网站的公共布局。示例固定到已发布的 v0.2.0，加载后自动显示悬浮球。如已使用自托管脚本，请只保留一个入口。
+将下列代码放入网站的公共布局。示例使用固定版本的压缩入口，加载后自动显示悬浮球。如已使用自托管脚本，请只保留一个入口。
 
+<!-- assist-cdn -->
 ~~~html
-<script defer
-  src="https://cdn.jsdelivr.net/gh/biss2006/assist@v0.2.0/dist/assist-entry.js"
-  integrity="sha384-6ef6Af1WbAunViJzPkjEbMqYcVmL2+t+hqWGfECRn3mwWGj7jXbNlpfBNN8jt+zr"
+<script defer src="https://cdn.jsdelivr.net/gh/biss2006/assist@v0.3.0/dist/assist-entry.min.js"
+  integrity="sha384-GbeMeE5m43l4nq/d2zQWF7iVqrwSWJdyUGSA3PdVG68GC4l2PkeSjFKtq+19ApIP"
   crossorigin="anonymous"></script>
 ~~~
+<!-- /assist-cdn -->
 
-jsDelivr 读取 Git 标签中的文件。升级时同时替换 URL 和完整性值，避免把固定哈希与 @latest 或分支名混用。后续提供压缩版的 [Release](https://github.com/biss2006/assist/releases) 可直接复制发布说明中的代码。v0.2.0 只有普通版。
+jsDelivr 读取 Git 标签中的文件。升级时同时替换 URL 和完整性值，避免把固定哈希与 @latest 或分支名混用。[Release](https://github.com/biss2006/assist/releases) 可直接复制发布说明中的代码。
 
 ### 自托管
 
@@ -60,13 +61,13 @@ jsDelivr 读取 Git 标签中的文件。升级时同时替换 URL 和完整性�
 <script defer src="/assets/assist-entry.js"></script>
 ```
 
-切换语言会停止当前朗读并重新匹配本地语音，不会翻译网站正文。详见[语言选择与 API](docs/integration.zh-CN.md#语言选择)和[新增语言包](DEVELOPER.zh-CN.md#新增语言包)。
+切换界面语言会停止当前朗读，不会翻译正文。开发分支的朗读会优先匹配正文最近的 `lang` 标记，未标注时使用界面语言。详见[语言选择与 API](docs/integration.zh-CN.md#语言选择)和[新增语言包](DEVELOPER.zh-CN.md#新增语言包)。
 
 ## 使用
 
 - 用鼠标或手指拖动悬浮球，松开后自动吸附到最近的左右边缘。聚焦悬浮球后，左右方向键切换边缘，上下方向键调节高度。收起后点击悬浮球可继续使用。
 - 点击入口或按 Alt + Shift + A 打开或退出。Tab 移动焦点，Enter 或空格操作按钮。Esc 退出并恢复页面，收起保留设置。
-- 选择文字再点朗读，未选择时优先读取标记了 data-assist-content 的正文，再查找常见博客或文档容器，最后查找 main、[role="main"] 或 article。找不到时停止并提示。指读跟随鼠标或键盘焦点。开始连续朗读或点击停止会关闭指读。支持上一句、下一句、暂停和继续，继续或切换语速、声音时从当前句重新朗读。语音设置可选择当前语言的本地声音和跟随滚动。支持 CSS Highlights 的浏览器会标记正在朗读的正文。
+- 选择文字再点朗读，未选择时优先读取标记了 data-assist-content 的正文，再查找常见博客或文档容器，最后查找 main、[role="main"] 或 article。找不到时停止并提示。指读跟随鼠标或键盘焦点。开始连续朗读或点击停止会关闭指读。支持上一句、下一句、暂停和继续，继续或切换语速、声音时从当前句重新朗读。语音设置可选择首选本地声音和跟随滚动。支持 CSS Highlights 的浏览器会标记正在朗读的正文。
 - 支持独立大字幕、页面缩放、字号、间距、阅读遮罩、十字线、大鼠标、高对比度、链接高亮和减少动画。展开「显示设置」可调节配色、行距、字距、遮罩高度和深度、字幕字号、位置及背景。拖动标题可移动面板，使用左右停靠可恢复贴边位置。窄屏可收起面板查看正文。阅读遮罩与十字线跟随指针。
 - 偏好保存在当前来源的 localStorage 中，刷新时以收起状态恢复。恢复默认保留面板，退出会重置阅读偏好。悬浮球位置单独保存，退出后保留。存储不可用时仅当前页生效。
 
@@ -85,7 +86,7 @@ jsDelivr 读取 Git 标签中的文件。升级时同时替换 URL 和完整性�
 
 ## 隐私与边界
 
-只选用浏览器标记为本地且与界面语言匹配的语音，不调用网上的语音服务。没有合适的声音时请安装对应语言的系统语音包。字幕无需语音包。
+只选用浏览器标记为本地且与朗读语言匹配的语音，不调用网上的语音服务。没有合适的声音时请安装对应语言的系统语音包。字幕无需语音包。
 
 朗读和字幕忽略表单输入值、可编辑区域、隐藏节点及标记的私密区域。普通页面文字、图片替代文本和部分无障碍标签可能被读取。请给含个人数据的展示区域显式加标记，包括这些内容的副本。
 

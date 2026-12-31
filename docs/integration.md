@@ -63,7 +63,7 @@ Assist operates on the rendered DOM. Static, server-rendered and client-rendered
 | [Initialization](../src/assist-entry.js) | Waits for the body if needed. Repeated execution reuses the current instance. | Configure before the first load. |
 | [Mounting](../src/assist.js) | Adds a host to body and places the controls in Shadow DOM. | Theme selectors generally cannot target internal buttons. Enhancements still affect site content. |
 | [Visual controls](../src/effects.js) | Adds styles to head. Zoom affects direct children of body. Font scaling uses original computed sizes. | Test both controls. Structural changes can trigger a new font measurement pass. |
-| [Speech](../src/reader.js) | Traverses content on demand and tracks ranges for highlighting. Uses local voices matching the selected language. | Speech, highlights and captions have different browser requirements. The speech queue is shared. |
+| [Speech](../src/reader.js) | Traverses content on demand and tracks ranges for highlighting. Uses local voices matching the content language. | Speech, highlights and captions have different browser requirements. The speech queue is shared. |
 | [Recovery](../src/navigation.js) | Observes direct children of html, head and body to restore removed hosts or styles. | Same-document swaps preserve subscriptions and settings. Destroying the instance disables recovery. |
 
 ### Navigation
@@ -113,6 +113,8 @@ Automatic mode skips nav, aside, navigation and complementary roles, #comments, 
 | data-assist-no-zoom | Exclude a direct body child from page zoom | Does not cancel ancestor zoom or other display adjustments |
 
 The site remains responsible for authorization and redaction. Use fictional data when testing private areas to avoid exposing personal details in logs or screenshots.
+
+Speech, selections, hover and captions skip inert subtrees, closed dialogs and collapsed details content. Only the first direct summary and its contents remain available in closed details. Nodes are rechecked before the next utterance. Mark sensitive regions before playback because a sentence already sent to the local voice cannot be recalled.
 
 ## Frameworks
 
@@ -248,6 +250,12 @@ Automatic mode follows html lang and falls back to navigator.language if the att
 
 The panel language selector overrides automatic detection for the current instance. A full reload reads the initial configuration again. For persistent choices, supply the site’s saved locale at startup. An actual language change stops speech, clears captions and refreshes local voices while preserving display preferences. Assist does not translate site content or change the document language.
 
+Article reading, selection and hover split at language changes using the nearest `lang`, including the document root. Missing, empty or invalid tags fall back to the interface language. No language guessing is performed. A preferred local voice applies only to its language. Otherwise Assist tries the exact locale, then the same language. Playback stops if no matching local voice is available. For example:
+
+~~~html
+<p lang="zh-CN">欢迎阅读。<span lang="en-GB">Welcome.</span></p>
+~~~
+
 Run this after automatic initialization, or call the same methods on your manual instance.
 
 ~~~js
@@ -372,7 +380,7 @@ console.table({
   markedArticles: document.querySelectorAll('[data-assist-content]').length,
   matchingLocalVoices: window.speechSynthesis?.getVoices()
     .filter(v => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] ===
-      window.AssistEntry?.locale?.split('-')[0]).length
+      (document.documentElement.lang || window.AssistEntry?.locale)?.toLowerCase().split(/[-_]/)[0]).length
 })
 ~~~
 

@@ -84,6 +84,7 @@ export default class Assist {
     root.querySelector('#custom').hidden = !root.querySelector('#custom label:not([hidden])')
     this.reader = new Reader(msg => {
       if (!this.reader.queue) this.continuous = false
+      if (msg === 'changed') this.caption.textContent = ''
       this.updatePlayback(msg)
     }, text => {
       if (this.state.bigtext && this.continuous) {
@@ -231,7 +232,6 @@ export default class Assist {
     if (changed) {
       this.stop()
       this.caption.textContent = ''
-      this.state.voice = ''
     }
     this.host.lang = locale
     this.reader.locale = locale
@@ -279,7 +279,8 @@ export default class Assist {
     }
     this.delay = setTimeout(() => {
       if (!target.isConnected) return
-      const text = readableText(target)
+      const runs = s.hover ? [] : null
+      const text = readableText(target, runs)
       if (text && text === this.lastText) return
       this.lastText = text
       if (s.bigtext) {
@@ -287,7 +288,7 @@ export default class Assist {
         this.caption.scrollTop = 0
         this.revealFocus(document.activeElement)
       }
-      if (s.hover && text) this.reader.read(text, target)
+      if (s.hover && text) this.reader.read(text, target, runs)
     }, 160)
   }
 

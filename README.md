@@ -10,16 +10,17 @@ A reading toolbar for websites. Visitors can listen to an article, enlarge text,
 
 ### jsDelivr
 
-Add this to the shared layout to mount the floating button automatically. Use one entry per page. This example pins the published v0.2.0 release.
+Add this to the shared layout to mount the floating button automatically. Use one entry per page. This example pins a minified release.
 
+<!-- assist-cdn -->
 ~~~html
-<script defer
-  src="https://cdn.jsdelivr.net/gh/biss2006/assist@v0.2.0/dist/assist-entry.js"
-  integrity="sha384-6ef6Af1WbAunViJzPkjEbMqYcVmL2+t+hqWGfECRn3mwWGj7jXbNlpfBNN8jt+zr"
+<script defer src="https://cdn.jsdelivr.net/gh/biss2006/assist@v0.3.0/dist/assist-entry.min.js"
+  integrity="sha384-GbeMeE5m43l4nq/d2zQWF7iVqrwSWJdyUGSA3PdVG68GC4l2PkeSjFKtq+19ApIP"
   crossorigin="anonymous"></script>
 ~~~
+<!-- /assist-cdn -->
 
-jsDelivr serves files from the Git tag. Update the URL and integrity together. Avoid pairing a fixed hash with @latest or a branch. For [releases](https://github.com/biss2006/assist/releases) with minified assets, copy the snippet in the release notes. v0.2.0 only ships unminified bundles.
+jsDelivr serves files from the Git tag. Update the URL and integrity together. Avoid pairing a fixed hash with @latest or a branch. For [releases](https://github.com/biss2006/assist/releases) with minified assets, copy the snippet in the release notes.
 
 ### Self-hosting
 
@@ -84,7 +85,7 @@ Assist follows `<html lang>`, then the browser language if the attribute is abse
 <script defer src="/assets/assist-entry.js"></script>
 ~~~
 
-Switching languages stops speech and selects matching local voices. It leaves article text unchanged. If no matching voice is available, install a system voice or use captions. Assist does not switch to a network voice.
+Switching the interface language stops speech. The development build uses the nearest `lang` for speech and falls back to the interface language for unmarked text. It leaves article text unchanged. If no matching voice is available, install a system voice or use captions. Assist does not switch to a network voice.
 
 ## Documentation
 

@@ -116,6 +116,8 @@ function afterArticleSwap() {
 
 私密标记仅约束本工具。访问控制和脱敏仍由业务系统负责。用虚构数据验证，避免将真实个人信息放进日志、截图和测试用例。
 
+朗读、选区、指读和字幕都会跳过 `inert` 区域、未打开的 dialog 和折叠的 details 正文。关闭的 details 只保留首个直接子 summary 及其内容。下一句开始前会重新核对节点状态。已经交给系统发音的当前句无法撤回，敏感区域请在播放前标记。
+
 ## 框架接入
 
 ### Astro
@@ -251,6 +253,12 @@ onBeforeUnmount(() => tools?.destroy())
 - 用户可在面板底部选择语言。手动选择优先于自动检测，只影响当前实例。整页刷新后重新读取初始配置。站点若要记住访客语言，可将站点自身的语言偏好传入 locale。
 - 实际语言变化时，工具条停止旧语音、清空旧字幕、重新选择本地语音，并保留当前面板状态和显示偏好。不会修改网站 lang，也不会翻译页面内容。没有匹配的本地语音时显示安装提示，不回退到网络语音。
 
+正文、选区和指读按最近的 `lang` 标记分段，含页面根元素。缺省、空值或无效标签使用界面语言，不自动猜测文字语种。首选本地声音只用于匹配的语种，否则先选相同地区，再选同语种本地声音。缺少对应声音会停止，请安装系统语音后重试。例如：
+
+~~~html
+<p lang="zh-CN">欢迎阅读。<span lang="en-GB">Welcome.</span></p>
+~~~
+
 自动入口初始化后可直接调用以下接口。使用手动入口时，在创建的实例上调用相同方法。
 
 ~~~js
@@ -284,7 +292,7 @@ openState 表示阅读功能是否启用，收起面板后仍为 true。zoomStat
 | reset() | 恢复阅读默认值，保留当前启用状态 |
 | close() | 退出并重置阅读偏好，恢复页面样式 |
 | destroy() | 停止、移除面板与监听，保留已保存偏好。需要再次使用时重新初始化 |
-| setLocale(tag) | 切换界面和语音语言，传入 `auto` 恢复自动选择 |
+| setLocale(tag) | 切换界面与未标注文本的默认朗读语言，传入 `auto` 恢复自动选择 |
 | routeChanged() | 停止朗读并清空旧字幕 |
 | showTag() | 用于跳转页，隐藏悬浮球，点击带 assist-href 的网站入口跳往同源 HTTP(S) 地址。目标页面也须加载脚本 |
 
@@ -377,7 +385,7 @@ console.table({
   markedArticles: document.querySelectorAll('[data-assist-content]').length,
   matchingLocalVoices: window.speechSynthesis?.getVoices()
     .filter(v => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] ===
-      window.AssistEntry?.locale?.split('-')[0]).length
+      (document.documentElement.lang || window.AssistEntry?.locale)?.toLowerCase().split(/[-_]/)[0]).length
 })
 ~~~
 

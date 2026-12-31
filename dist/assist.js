@@ -2646,8 +2646,8 @@ SOFTWARE.
     pause: "暂停",
     resume: "继续",
     speechSettings: "语音设置",
-    voice: "本地中文语音",
-    autoVoice: "自动选择本地中文语音",
+    voice: "首选本地语音",
+    autoVoice: "自动匹配文本语言",
     follow: "跟随朗读滚动",
     rate: "语速",
     zoom: "页面缩放",
@@ -2700,7 +2700,7 @@ SOFTWARE.
     unsupported: "此浏览器不支持语音朗读",
     loading: "正在加载本地语音",
     speechBusy: "网页语音正在使用或已暂停，请在播放结束后重试。",
-    missingVoice: "未找到本地中文语音，请安装系统中文语音包",
+    missingVoice: "未找到匹配的本地语音，请安装文本语言对应的语音包",
     changed: "正文已变化，请重新朗读",
     speaking: "正在朗读",
     failed: "朗读失败，请检查系统语音设置",
@@ -2732,8 +2732,8 @@ SOFTWARE.
     pause: "Pause",
     resume: "Resume",
     speechSettings: "Speech settings",
-    voice: "Local English voice",
-    autoVoice: "Choose a local English voice automatically",
+    voice: "Preferred local voice",
+    autoVoice: "Match the text language automatically",
     follow: "Scroll with speech",
     rate: "Speed",
     zoom: "Page zoom",
@@ -2786,7 +2786,7 @@ SOFTWARE.
     unsupported: "This browser does not support speech synthesis.",
     loading: "Loading local voices…",
     speechBusy: "Page speech is busy or paused. Try again when it finishes.",
-    missingVoice: "No local English voice found. Install an English voice on your device.",
+    missingVoice: "No matching local voice. Install a voice for the text language.",
     changed: "The text has changed. Start reading again.",
     speaking: "Reading aloud",
     failed: "Reading failed. Check your device’s speech settings.",
@@ -3137,14 +3137,28 @@ SOFTWARE.
     return state
   }
 
-  // A period ends a sentence only before whitespace or the end of a text node.
-  const sentencePattern = /(?:(?!\.(?=\s|$))[^。！？；!?]){1,100}(?:[。！？；!?]|\.(?=\s|$))?|[。！？；!?]|\.(?=\s|$)/gu;
+  // Keep punctuation inside numbers, dates, hostnames and query strings together.
+  // Chinese punctuation and ASCII sentence endings also work across scripts.
+  const sentencePattern = /(?:(?![.!?](?=\s|$|\p{Script=Han}))[^。！？；]){1,100}(?:[。！？；]|[.!?](?=\s|$|\p{Script=Han}))?|[。！？；.!?]/gu;
 
   // All three reading modes share the same exclusions.
-  const excluded = 'input,textarea,select,option,script,style,template,noscript,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"],[data-assist-private],[aria-hidden="true"],[hidden]';
+  const excluded = 'input,textarea,select,option,script,style,template,noscript,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="searchbox"],[role="combobox"],[data-assist-private],[aria-hidden="true" i],[hidden],[inert],dialog:not([open])';
 
   function accessibleName(el) {
     return el.getAttribute('aria-label') || (el.tagName === 'IMG' ? el.alt : '')
+  }
+
+  // Closed details expose only their first direct summary, including its descendants.
+  function folded(node) {
+    const parent = node.parentElement;
+    return parent?.matches('details:not([open])') && parent.querySelector(':scope > summary') !== node
+  }
+
+  function language(node) {
+    const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    const tag = el?.closest('[lang]')?.getAttribute('lang');
+    try { return tag ? new Intl.Locale(tag.replaceAll('_','-')).baseName : '' }
+    catch { return '' }
   }
 
   function visibleStyle(el) {
@@ -3158,7 +3172,7 @@ SOFTWARE.
     if (!el?.isConnected || el.isContentEditable) return false
     for (; el; el = el.parentElement) {
       if (checked?.has(el)) break
-      if (!visibleStyle(el)) return false
+      if (folded(el) || !visibleStyle(el)) return false
       checked?.add(el);
     }
     return true
@@ -3185,7 +3199,7 @@ SOFTWARE.
   }
 
   function* fragments(node, range, hover, auto = false) {
-    if (range && !range.intersectsNode(node)) return
+    if (folded(node) || (range && !range.intersectsNode(node))) return
     if (node.nodeType === Node.TEXT_NODE) {
       const start = range?.startContainer === node ? range.startOffset : 0;
       const end = range?.endContainer === node ? range.endOffset : node.length;
@@ -3207,12 +3221,19 @@ SOFTWARE.
     if (block) yield { text:' ' };
   }
 
-  function readableText(root, limit = 300) {
+  function readableText(root, runs, limit = 300) {
     if (!allowed(root)) return ''
     let result = '';
-    for (const {text} of fragments(root, null, true)) {
+    for (const {text,node} of fragments(root, null, true)) {
       // Leading block separators must not shorten the preview of nested text.
-      result += (result ? text : text.trimStart()).slice(0, limit - result.length);
+      const piece = (result ? text : text.trimStart()).slice(0, limit - result.length);
+      if (runs && piece) {
+        const last = runs.at(-1);
+        const lang = node && language(node);
+        if (last && (lang === undefined || last.lang === lang)) last.text += piece;
+        else runs.push({text:piece,lang,node});
+      }
+      result += piece;
       if (result.length >= limit) break
     }
     return result.replace(/\s+/g,' ').trim() || root.title?.slice(0,limit) || ''
@@ -3227,14 +3248,25 @@ SOFTWARE.
       root = node.nodeType === 1 ? node : node.parentElement;
     } else root = readingRoot(selector);
     if (!allowed(root)) return
-    let text = '', spans = [];
+    let text = '', spans = [], lang;
     for (const part of fragments(root, range, false, auto)) {
+      if (part.node && part.text.trim()) {
+        const next = language(part.node);
+        if (spans.length && next !== lang) {
+          yield { text:text.replace(/\s+/g,' ').trim(), spans, lang };
+          text = '';
+          spans = [];
+        }
+        lang = next;
+      }
       let offset = part.start;
       for (const match of part.text.matchAll(sentencePattern)) {
         const piece = match[0];
         if (part.node && piece.trim()) {
           const span = new Range();
           if (part.node.nodeType === Node.TEXT_NODE) {
+            // The generator can resume after the site has edited this text node.
+            if (part.node.data.slice(offset, offset + piece.length) !== piece) return 'changed'
             span.setStart(part.node, offset);
             span.setEnd(part.node, offset + piece.length);
           } else span.selectNodeContents(part.node);
@@ -3243,13 +3275,13 @@ SOFTWARE.
         offset += piece.length;
         text += piece;
         if (text.length >= 100 || /[。！？；!?.]$/.test(piece)) {
-          if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans };
+          if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans, lang };
           text = '';
           spans = [];
         }
       }
     }
-    if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans };
+    if (text.trim()) yield { text:text.replace(/\s+/g,' ').trim(), spans, lang };
   }
 
   class Reader {
@@ -3260,13 +3292,15 @@ SOFTWARE.
       this.locale = locale;
       this.synth = window.speechSynthesis;
       this.synth?.addEventListener('voiceschanged', () => {
-        if (this.pending && this.voices().length) this.pending();
+        if (this.pending && this.voices(this.history[this.index].lang).length) this.pending();
       }, { signal });
     }
 
-    voices() {
-      const language = this.locale.split('-')[0];
-      return (this.synth?.getVoices() || []).filter(v => v.localService && v.lang?.toLowerCase().split(/[-_]/)[0] === language)
+    voices(lang) {
+      // No argument lists all local choices for the panel. Empty lang uses the UI fallback.
+      const primary = lang === undefined ? null : (lang || this.locale).split('-')[0];
+      return (this.synth?.getVoices() || []).filter(v => v.localService && v.lang &&
+        (!primary || v.lang.toLowerCase().split(/[-_]/)[0] === primary))
     }
 
     cancel() {
@@ -3287,9 +3321,9 @@ SOFTWARE.
       CSS.highlights?.delete('assist-reading');
     }
 
-    read(source, hoverTarget) {
+    read(source, hoverTarget, runs) {
       this.stop();
-      this.queue = typeof source === 'string' ? sentencesOfText(source, hoverTarget) : source;
+      this.queue = hoverTarget ? sentencesOfText(source, hoverTarget, runs) : source;
       this.move(1);
     }
 
@@ -3297,8 +3331,8 @@ SOFTWARE.
       if (!this.queue || this.index + delta < 0) return
       this.index += delta;
       if (!this.history[this.index]) {
-        const item = this.queue.next().value;
-        if (!item) return this.finish(this.index ? 'finished' : 'empty')
+        const { value:item, done } = this.queue.next();
+        if (done) return this.finish(item || (this.index ? 'finished' : 'empty'))
         this.history.push(item);
         if (this.history.length > 50) {
           this.history.shift();
@@ -3329,7 +3363,7 @@ SOFTWARE.
       clearTimeout(this.timer);
       this.pending = null;
       if (!this.synth || !window.SpeechSynthesisUtterance) return this.finish('unsupported')
-      if (this.voices().length) return this.speak()
+      if (this.voices(this.history[this.index].lang).length) return this.speak()
       this.pending = () => this.speak();
       this.timer = setTimeout(this.pending, 1800);
       this.report('loading');
@@ -3339,16 +3373,16 @@ SOFTWARE.
       clearTimeout(this.timer);
       this.pending = null;
       const options = this.options();
-      const voices = this.voices();
+      const { text, spans, hoverTarget, originalText, lang, node } = this.history[this.index];
+      const voices = this.voices(lang);
       const voice = voices.find(v => v.voiceURI === options.voice) ||
-        voices.find(v => v.lang.replace('_', '-').toLowerCase() === this.locale.toLowerCase()) || voices[0];
+        voices.find(v => v.lang.replace('_', '-').toLowerCase() === (lang || this.locale).toLowerCase()) || voices[0];
       if (!voice) return this.finish('missingVoice')
       // The page shares a single synthesis queue. Check again for each sentence.
       if (this.synth.speaking || this.synth.pending || this.synth.paused) {
         return this.finish('speechBusy')
       }
-      const { text, spans, hoverTarget, originalText } = this.history[this.index];
-      if (hoverTarget && readableText(hoverTarget) !== originalText) {
+      if (hoverTarget && (readableText(hoverTarget) !== originalText || language(node) !== lang)) {
         return this.finish('changed')
       }
       if (spans.length) {
@@ -3356,9 +3390,9 @@ SOFTWARE.
         // Only reuse ancestor checks within this synchronous playback attempt.
         const checked = new Set();
         if (elements.some(el => !allowed(el, checked)) || spans.some(({range,node,original}) =>
-            node.nodeType === Node.TEXT_NODE
+            folded(node) || language(node) !== lang || (node.nodeType === Node.TEXT_NODE
               ? range.startContainer !== node || range.toString() !== original
-              : accessibleName(node) !== original)) {
+              : accessibleName(node) !== original))) {
           return this.finish('changed')
         }
         if (CSS.highlights && window.Highlight) CSS.highlights.set('assist-reading', new Highlight(...spans.map(s => s.range)));
@@ -3386,13 +3420,16 @@ SOFTWARE.
         this.current = null;
         this.finish('failed');
       };
-      this.synth.speak(msg);
+      try { this.synth.speak(msg); } catch { msg.onerror(); }
     }
   }
 
-  function* sentencesOfText(text, hoverTarget) {
-    for (const [piece] of text.matchAll(sentencePattern)) {
-      yield { text:piece, spans:[], hoverTarget, originalText:text };
+  function* sentencesOfText(originalText, hoverTarget, runs) {
+    if (!runs.length) runs.push({text:originalText,node:hoverTarget,lang:language(hoverTarget)});
+    for (const {text,lang,node} of runs) {
+      for (const [piece] of text.matchAll(sentencePattern)) {
+        if (piece.trim()) yield { text:piece.trim(), spans:[], lang, node, hoverTarget, originalText };
+      }
     }
   }
 
@@ -3651,6 +3688,7 @@ SOFTWARE.
       root.querySelector('#custom').hidden = !root.querySelector('#custom label:not([hidden])');
       this.reader = new Reader(msg => {
         if (!this.reader.queue) this.continuous = false;
+        if (msg === 'changed') this.caption.textContent = '';
         this.updatePlayback(msg);
       }, text => {
         if (this.state.bigtext && this.continuous) {
@@ -3798,7 +3836,6 @@ SOFTWARE.
       if (changed) {
         this.stop();
         this.caption.textContent = '';
-        this.state.voice = '';
       }
       this.host.lang = locale;
       this.reader.locale = locale;
@@ -3846,7 +3883,8 @@ SOFTWARE.
       }
       this.delay = setTimeout(() => {
         if (!target.isConnected) return
-        const text = readableText(target);
+        const runs = s.hover ? [] : null;
+        const text = readableText(target, runs);
         if (text && text === this.lastText) return
         this.lastText = text;
         if (s.bigtext) {
@@ -3854,7 +3892,7 @@ SOFTWARE.
           this.caption.scrollTop = 0;
           this.revealFocus(document.activeElement);
         }
-        if (s.hover && text) this.reader.read(text, target);
+        if (s.hover && text) this.reader.read(text, target, runs);
       }, 160);
     }
 
