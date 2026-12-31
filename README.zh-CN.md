@@ -14,8 +14,8 @@
 
 <!-- assist-cdn -->
 ~~~html
-<script defer src="https://cdn.jsdelivr.net/gh/biss2006/assist@v0.3.0/dist/assist-entry.min.js"
-  integrity="sha384-GbeMeE5m43l4nq/d2zQWF7iVqrwSWJdyUGSA3PdVG68GC4l2PkeSjFKtq+19ApIP"
+<script defer src="https://cdn.jsdelivr.net/gh/biss2006/assist@v0.4.0/dist/assist-entry.min.js"
+  integrity="sha384-vtmcbk7Ixmo70P/KFLD+bV+buDSe+9ao6dr4678xQnaXQfQE607u2LOLCtxXDXkA"
   crossorigin="anonymous"></script>
 ~~~
 <!-- /assist-cdn -->
@@ -52,11 +52,11 @@ jsDelivr 读取 Git 标签中的文件。升级时同时替换 URL 和完整性�
 
 加载器异步请求 CDN，在加载错误或完整性校验失败时尝试一次同源文件，两者使用同一 SHA-384 值。回退不处理脚本运行时异常。若需要固定执行顺序或避免第三方请求，直接自托管入口文件。
 
-### 段落导航（开发版）
+### 段落导航
 
 朗读正文时，进度条显示当前段落和总段数。在「朗读与语音设置」中可跳到上一段、下一段，或从视口内第一段开始朗读。选区和指读不会改变正文进度。
 
-「在此标签页记住进度」默认关闭。开启后，刷新同一页面可点「从已保存的段落朗读」。关闭记忆或重置会清除记录。以上功能需要本分支的构建文件，顶部固定的 v0.3.0 暂未包含。
+「在此标签页记住进度」默认关闭。开启后，刷新同一页面可点「从已保存的段落朗读」。关闭记忆或重置会清除记录。
 
 ## 多语言
 
@@ -67,7 +67,7 @@ jsDelivr 读取 Git 标签中的文件。升级时同时替换 URL 和完整性�
 <script defer src="/assets/assist-entry.js"></script>
 ```
 
-切换界面语言会停止当前朗读，不会翻译正文。开发分支的朗读会优先匹配正文最近的 `lang` 标记，未标注时使用界面语言。详见[语言选择与 API](docs/integration.zh-CN.md#语言选择)和[新增语言包](DEVELOPER.zh-CN.md#新增语言包)。
+切换界面语言会停止当前朗读，不会翻译正文。朗读时会优先匹配正文最近的 `lang` 标记，未标注时使用界面语言。详见[语言选择与 API](docs/integration.zh-CN.md#语言选择)和[新增语言包](DEVELOPER.zh-CN.md#新增语言包)。
 
 ## 使用
 

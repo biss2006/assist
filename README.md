@@ -14,8 +14,8 @@ Add this to the shared layout to mount the floating button automatically. Use on
 
 <!-- assist-cdn -->
 ~~~html
-<script defer src="https://cdn.jsdelivr.net/gh/biss2006/assist@v0.3.0/dist/assist-entry.min.js"
-  integrity="sha384-GbeMeE5m43l4nq/d2zQWF7iVqrwSWJdyUGSA3PdVG68GC4l2PkeSjFKtq+19ApIP"
+<script defer src="https://cdn.jsdelivr.net/gh/biss2006/assist@v0.4.0/dist/assist-entry.min.js"
+  integrity="sha384-vtmcbk7Ixmo70P/KFLD+bV+buDSe+9ao6dr4678xQnaXQfQE607u2LOLCtxXDXkA"
   crossorigin="anonymous"></script>
 ~~~
 <!-- /assist-cdn -->
@@ -76,11 +76,11 @@ A selection takes priority. Otherwise Assist looks for a marked article, common 
 
 Reading preferences use same-origin local storage. Reloading an enabled page restores the minimized toolbar. Exiting resets reading preferences and keeps the launcher position.
 
-### Paragraph navigation (development build)
+### Paragraph navigation
 
 Article playback shows the current paragraph and total. Open **Reading and speech** to move between paragraphs or start at the first visible paragraph. Selections and hover do not change your article position.
 
-**Remember position in this tab** is off by default. Enable it and choose **Read from saved paragraph** after reloading the same page. Turn it off or reset to clear the record. Use the bundles from this branch for these controls. The pinned v0.3.0 release above predates them.
+**Remember position in this tab** is off by default. Enable it and choose **Read from saved paragraph** after reloading the same page. Turn it off or reset to clear the record.
 
 ## Language and speech
 
@@ -91,7 +91,7 @@ Assist follows `<html lang>`, then the browser language if the attribute is abse
 <script defer src="/assets/assist-entry.js"></script>
 ~~~
 
-Switching the interface language stops speech. The development build uses the nearest `lang` for speech and falls back to the interface language for unmarked text. It leaves article text unchanged. If no matching voice is available, install a system voice or use captions. Assist does not switch to a network voice.
+Switching the interface language stops speech. Assist uses the nearest `lang` for speech and falls back to the interface language for unmarked text. It leaves article text unchanged. If no matching voice is available, install a system voice or use captions. Assist does not switch to a network voice.
 
 ## Documentation
 
